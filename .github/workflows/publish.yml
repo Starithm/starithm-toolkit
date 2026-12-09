@@ -1,0 +1,19 @@
+# Publishes to PyPI when a GitHub release is published, with PyPI trusted publishing (no stored token):
+# PyPI trusts this workflow in this repository, in the `pypi` environment.
+name: publish
+on:
+  release:
+    types: [published]
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build && python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1

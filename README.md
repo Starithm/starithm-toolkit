@@ -1,5 +1,7 @@
 # starithm-toolkit
 
+<!-- mcp-name: ai.starithm/toolkit -->
+
 Open-source analysis tools for transient light curves, with a **local MCP server** so an AI assistant can use them.
 Runs on your machine. No sign-in, and nothing is sent to Starithm.
 

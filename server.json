@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "ai.starithm/toolkit",
+  "title": "Starithm Toolkit",
+  "description": "Local, open-source light-curve analysis for transients: decay fits, Galactic extinction, plots.",
+  "version": "0.1.0",
+  "websiteUrl": "https://github.com/Starithm/starithm-toolkit",
+  "repository": { "url": "https://github.com/Starithm/starithm-toolkit", "source": "github" },
+  "icons": [
+    { "src": "https://starithm.ai/android-chrome-512x512.png", "mimeType": "image/png", "sizes": ["512x512"] },
+    { "src": "https://starithm.ai/logo-mark.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }
+  ],
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "starithm-toolkit",
+      "version": "0.1.0",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}
