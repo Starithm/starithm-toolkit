@@ -11,13 +11,14 @@ each with its source and quote. The two split the work:
 
 | | Starithm MCP (server, signed in) | starithm-toolkit (local, open source) |
 |---|---|---|
-| Does | the data: events, values from GCN Circulars with their quotes, light curves, positions | the analysis: fits, Galactic extinction, unit conversions, plots |
+| Does | the data: events, values from GCN Circulars with their quotes, light curves, positions | the analysis: decay and afterglow fits, extinction, rest frame and k-corrections, host offsets, your FITS frames, plots |
 | Where | starithm.ai | your machine |
 
 ## Install
 
 ```bash
-pip install starithm-toolkit          # Python package + the `starithm-toolkit-mcp` command
+pip install starithm-toolkit              # Python package + the `starithm-toolkit-mcp` command
+pip install 'starithm-toolkit[all]'       # also afterglow models (afterglowpy) and supernova templates (sncosmo)
 ```
 
 ### As an MCP server
@@ -36,11 +37,18 @@ The assistant passes the Starithm MCP's rows to this toolkit's tools.
 
 | Tool | What it does |
 |---|---|
-| `load_photometry` | Reads photometry from a file path (CSV / ECSV / JSON), Starithm MCP output (`get_event_values`, `get_light_curve`) or a list of rows into one table: time after T0, band, magnitude or flux, error, limit, system, telescope, **source**. |
+| `load_photometry` | Reads photometry from a file path (CSV / ECSV / JSON), a table saved in the workspace, Starithm MCP output (`get_event_values`, `get_light_curve`) or a list of rows into one table: time after T0, band, magnitude or flux, error, limit, system, telescope, **source**. `t0_mjd` turns MJDs into times after T0. |
 | `convert` | Converts AB magnitudes to and from mJy, and Vega to and from AB (Blanton & Roweis 2007 offsets). |
 | `correct_extinction` | Corrects for Milky Way dust: m − A_band, where A_band = R_band × E(B−V)_SFD (Schlafly & Finkbeiner 2011, R_V = 3.1). E(B−V) is given, or looked up once from IRSA DUST. |
 | `fit_decay` | Fits F ∝ t^−α, or a broken power law, with **emcee** posteriors. Returns medians with 16th / 84th percentiles, χ², the points used with their sources, and any upper limits the fit conflicts with. |
-| `plot_light_curve` | Plots magnitude against log time after T0, with limits as open triangles and the fit. Writes a PNG or PDF. |
+| `fit_afterglow` | Fits a physical forward-shock model with **afterglowpy** (Ryan et al. 2020): E0, θ_c, n0, p, ε_e, ε_B, θ_obs, top-hat or Gaussian jet, optical to radio. Best fit in seconds; emcee posteriors on request (top-hat, ~1 min). *Extra: `[afterglow]`.* |
+| `rest_frame` | Absolute magnitudes, rest-frame times and L_ν for a power-law spectrum (K = −2.5 (1 − β) log10(1 + z), Hogg et al. 2002). |
+| `k_correction` | Template k-corrections for supernovae and other spectral templates with **sncosmo** (Hsiao, SALT2, Nugent…). *Extra: `[sn]`; sncosmo downloads a template once and caches it.* |
+| `distance` | Luminosity and angular-diameter distance, distance modulus, kpc per arcsec (Planck18). |
+| `host_offset` | Offset from a candidate host: arcsec, position angle, kpc, host-normalised, and the chance-coincidence probability P_cc (Berger 2010). |
+| `index_fits` / `find_fits` | Indexes the headers of your FITS images (read-only, headers only), then finds frames covering a position (WCS footprint), in a time range, filter or object. |
+| `save_table` / `list_workspace` | Keeps tables in a local workspace (`$STARITHM_WORKSPACE`, default `~/starithm-workspace`) with a note and their sources, to use later by name. Plots go to its `plots/` folder. |
+| `plot_light_curve` | Plots magnitude against log time after T0, with limits as open triangles and a decay or afterglow fit. Colours by filter family. Writes a PNG or PDF. |
 
 ### In Python
 
@@ -52,6 +60,10 @@ t = correct(t, ebv_sfd=0.0206)
 f = fit_decay(t, model="auto")
 plot_light_curve(t, "lc.pdf", fit=f)
 print(f["fit"])
+
+from starithm_toolkit.afterglow import fit_afterglow   # pip install 'starithm-toolkit[afterglow]'
+a = fit_afterglow(t, z=2.101)                          # best fit; posterior=True for emcee intervals
+plot_light_curve(t, "afterglow.png", fit=a)
 ```
 
 ## Methods
@@ -59,13 +71,17 @@ print(f["fit"])
 - **Fits:** each band has its own normalisation and all bands share α. A break is kept only when BIC, with χ²
   scaled by χ²/dof, prefers it by more than 6. Upper limits are not fitted; each one is checked against the fit.
   Details are in the `starithm_toolkit.fit` docstring.
+- **Afterglow models:** afterglowpy's forward shock with `SimpleSpec` (no synchrotron self-absorption, reverse shock,
+  energy injection or host extinction). θ_obs = 0 and ε_e = 0.1 are fixed by default (`fixed={}` frees them).
+  Optical data alone constrain combinations of E0, n0, ε_e and ε_B, not each one.
+- **Rest frame and distances:** Planck18 (astropy), the same as the Starithm MCP.
 - **Times:** all times are seconds after the event's T0. To compare with a decay index quoted in a circular, fit the
   same time window (`t_min_s` / `t_max_s`). Circulars usually quote one telescope over a short stretch.
 
 ## Contributing
 
-Contributions are welcome, especially analysis tools you use in your own papers: k-corrections, afterglow models,
-host offsets. See [CONTRIBUTING.md](CONTRIBUTING.md). Every contributed tool carries its author and the paper it
+Contributions are welcome, especially analysis tools you use in your own papers: other afterglow codes, kilonova
+models, photometric calibration, population and coincidence statistics. See [CONTRIBUTING.md](CONTRIBUTING.md). Every contributed tool carries its author and the paper it
 implements.
 
 ## Licence
