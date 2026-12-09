@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "starithm-toolkit"
+version = "0.1.0"
+description = "Open-source analysis tools and a local MCP server for transient astronomy: light-curve fits, Galactic extinction, unit conversions, plots."
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Starithm", email = "hello@starithm.ai" }]
+keywords = ["astronomy", "transients", "gamma-ray bursts", "light curves", "MCP", "afterglow"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Intended Audience :: Science/Research",
+  "Topic :: Scientific/Engineering :: Astronomy",
+]
+dependencies = [
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "astropy>=5.3",
+  "emcee>=3.1",
+  "matplotlib>=3.7",
+  "mcp>=2,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+starithm-toolkit-mcp = "starithm_toolkit.mcp_server:main"
+
+[project.urls]
+Homepage = "https://starithm.ai"
+Source = "https://github.com/Starithm/starithm-toolkit"
+Issues = "https://github.com/Starithm/starithm-toolkit/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/starithm_toolkit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

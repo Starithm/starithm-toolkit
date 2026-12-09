@@ -1,0 +1,168 @@
+"""Photometry in one shape, from wherever it comes: Starithm MCP output (get_event_values rows, get_light_curve
+bands), a CSV / ECSV file, or plain rows. Every point keeps where it came from, so a fit or a plot can cite it.
+
+The table's columns (astropy Table):
+    t           seconds after the event's T0 (or None when only an MJD is known; see mjd)
+    mjd         Modified Julian Date (or None)
+    band        filter / band as written ("r", "ZTF g", "0.3-10 keV")
+    mag         AB / Vega magnitude, or NaN for a flux point
+    mag_err     its 1-sigma error (NaN when not given)
+    flux        flux or flux density in `flux_unit` (NaN for a magnitude point)
+    flux_err
+    flux_unit
+    limit       True for an upper limit (mag / flux is the limit)
+    system      "AB", "Vega" or "" (unknown)
+    telescope
+    source      where the value came from: "GCN 45825", "ATLAS forced photometry", a file name
+    quote       the sentence it was read from, when there is one
+"""
+from __future__ import annotations
+
+import csv
+import json
+import math
+from pathlib import Path
+from typing import Any, Iterable
+
+from astropy.table import Table
+
+COLUMNS = ["t", "mjd", "band", "mag", "mag_err", "flux", "flux_err", "flux_unit", "limit", "system", "telescope", "source", "quote"]
+NAN = float("nan")
+
+
+def _num(v: Any) -> float:
+    try:
+        f = float(v)
+        return f if math.isfinite(f) else NAN
+    except (TypeError, ValueError):
+        return NAN
+
+
+def _system(unit: str | None) -> str:
+    u = (unit or "").lower()
+    return "Vega" if "vega" in u else "AB" if "ab" in u else ""
+
+
+def _source(src: Any) -> str:
+    if isinstance(src, dict):
+        if src.get("circular"):
+            k = str(src["circular"])
+            return k.replace("GCN-", "GCN ").replace("ATel-", "ATel ")
+        if src.get("catalog"):
+            return str(src["catalog"])
+    return str(src) if src else ""
+
+
+def _row(**kw: Any) -> dict:
+    r = {c: None for c in COLUMNS}
+    r.update(kw)
+    for c in ("mag", "mag_err", "flux", "flux_err"):
+        r[c] = _num(r[c])
+    r["limit"] = bool(r["limit"])
+    for c in ("band", "flux_unit", "system", "telescope", "source", "quote"):
+        r[c] = "" if r[c] is None else str(r[c])
+    return r
+
+
+def from_starithm_values(rows: Iterable[dict]) -> list[dict]:
+    """Rows as the Starithm MCP's get_event_values returns them (magnitudes, fluxes, flux densities, limits)."""
+    out = []
+    for v in rows:
+        q, kind = v.get("quantity"), v.get("kind")
+        if q not in ("magnitude", "flux", "flux_density", "count_rate") or kind not in ("detection", "upper_limit", None):
+            continue
+        err = v.get("error")
+        if err is None and v.get("error_plus") is not None and v.get("error_minus") is not None:
+            err = (float(v["error_plus"]) + float(v["error_minus"])) / 2
+        common = dict(t=v.get("time_since_trigger_s"), band=v.get("band"), limit=kind == "upper_limit",
+                      telescope=" / ".join(x for x in (v.get("telescope"), v.get("instrument")) if x),
+                      source=_source(v.get("source")), quote=v.get("quote"))
+        if q == "magnitude":
+            out.append(_row(mag=v.get("value"), mag_err=err, system=_system(v.get("unit")), **common))
+        else:
+            out.append(_row(flux=v.get("value"), flux_err=err, flux_unit=v.get("unit"), **common))
+    return out
+
+
+def from_starithm_light_curve(lc: dict) -> list[dict]:
+    """One light curve as the Starithm MCP's get_light_curve returns it: optical bands with points [mjd, mag, err] and
+    limits [mjd, limit], or Swift-XRT series [t, t+, t-, flux, f+, f-] in seconds after its t0."""
+    out = []
+    credit = lc.get("credit") or lc.get("source") or ""
+    if lc.get("source") == "swift_xrt":
+        for s in lc.get("series", []):
+            for p in s.get("points", []):
+                out.append(_row(t=p[0], band="0.3-10 keV", flux=p[3], flux_err=(abs(p[4]) + abs(p[5])) / 2 if len(p) > 5 else NAN,
+                                flux_unit=lc.get("unit") or "erg/cm2/s", limit=bool(s.get("upper_limit")), source=credit, telescope="Swift / XRT"))
+        return out
+    for b in lc.get("bands", []):
+        for p in b.get("points", []):
+            out.append(_row(mjd=p[0], band=b.get("band"), mag=p[1], mag_err=p[2] if len(p) > 2 else NAN, system="AB", source=credit))
+        for p in b.get("limits", []):
+            out.append(_row(mjd=p[0], band=b.get("band"), mag=p[1], limit=True, system="AB", source=credit))
+    return out
+
+
+def load_photometry(data: Any) -> Table:
+    """Photometry from: a path to a CSV / ECSV / JSON file, a JSON string, a get_event_values answer (dict with
+    `values`), a get_light_curve answer (dict with `light_curves`), or a list of rows (Starithm-shaped or already in
+    this module's columns)."""
+    if isinstance(data, (str, Path)) and Path(str(data)).exists():
+        p = Path(str(data))
+        if p.suffix.lower() == ".ecsv":
+            return _normalise_table(Table.read(p, format="ascii.ecsv"), source=p.name)
+        if p.suffix.lower() == ".json":
+            return load_photometry(json.loads(p.read_text()))
+        with p.open(newline="") as f:
+            return _from_rows(list(csv.DictReader(f)), default_source=p.name)
+    if isinstance(data, str):
+        return load_photometry(json.loads(data))
+    if isinstance(data, dict):
+        if "values" in data:
+            return _table(from_starithm_values(data["values"]))
+        if "light_curves" in data:
+            return _table([r for lc in data["light_curves"] for r in from_starithm_light_curve(lc)])
+        if "bands" in data or "series" in data:
+            return _table(from_starithm_light_curve(data))
+        raise ValueError("unrecognised JSON: expected `values`, `light_curves`, or a list of rows")
+    if isinstance(data, list):
+        return _from_rows(data)
+    raise TypeError(f"cannot load photometry from {type(data).__name__}")
+
+
+def _from_rows(rows: list[dict], default_source: str = "") -> Table:
+    if rows and "quantity" in rows[0]:
+        return _table(from_starithm_values(rows))
+    out = []
+    for r in rows:
+        g = {k.strip().lower(): v for k, v in r.items()}
+        limit = str(g.get("limit", "")).strip().lower() in ("1", "true", "yes", "y", ">")
+        out.append(_row(t=_num(g.get("t", g.get("t_since_t0_s"))) if g.get("t", g.get("t_since_t0_s")) not in (None, "") else None,
+                        mjd=_num(g.get("mjd")) if g.get("mjd") not in (None, "") else None, band=g.get("band", g.get("filter")),
+                        mag=g.get("mag"), mag_err=g.get("mag_err", g.get("magerr")), flux=g.get("flux"), flux_err=g.get("flux_err"),
+                        flux_unit=g.get("flux_unit"), limit=limit, system=g.get("system"), telescope=g.get("telescope"),
+                        source=g.get("source") or default_source, quote=g.get("quote")))
+    return _table(out)
+
+
+def _normalise_table(t: Table, source: str) -> Table:
+    return _from_rows([dict(zip(t.colnames, row)) for row in t], default_source=source)
+
+
+def _table(rows: list[dict]) -> Table:
+    t = Table(rows=[[r[c] for c in COLUMNS] for r in rows], names=COLUMNS, dtype=[object] * len(COLUMNS)) if rows else Table(names=COLUMNS, dtype=[object] * len(COLUMNS))
+    return t
+
+
+def to_rows(t: Table) -> list[dict]:
+    """The table back to JSON-safe rows (NaN → None)."""
+    out = []
+    for row in t:
+        r = {}
+        for c in t.colnames:
+            v = row[c]
+            if isinstance(v, float) and not math.isfinite(v):
+                v = None
+            r[c] = v
+        out.append(r)
+    return out
