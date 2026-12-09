@@ -93,4 +93,5 @@ def test_plot_writes_a_file(tmp_path: Path):
 def test_mcp_server_lists_its_tools():
     from starithm_toolkit.mcp_server import mcp
     names = sorted(t.name for t in asyncio.run(mcp.list_tools()))
-    assert names == ["about", "convert", "correct_extinction", "fit_decay", "load_photometry", "plot_light_curve"]
+    assert names == ["about", "convert", "correct_extinction", "distance", "find_fits", "fit_afterglow", "fit_decay", "host_offset",
+                     "index_fits", "k_correction", "list_workspace", "load_photometry", "plot_light_curve", "rest_frame", "save_table"]

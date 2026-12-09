@@ -59,3 +59,62 @@ def vega_to_ab(mag: float, band: str) -> float:
 
 def ab_to_vega(mag: float, band: str) -> float:
     return mag - (vega_to_ab(0.0, band))
+
+
+# Approximate pivot wavelengths in Å, for turning a band into one frequency (afterglow models, rest-frame
+# luminosities). SDSS, Bessell, Pan-STARRS y: SVO Filter Profile Service; 2MASS: Cohen et al. 2003; Swift/UVOT:
+# Poole et al. 2008. Good to ~1-2 %, which is far below an afterglow model's uncertainty.
+PIVOT_A = {"u": 3557, "g": 4702, "r": 6175, "i": 7491, "z": 8946, "y": 9633,
+           "U": 3605, "B": 4413, "V": 5512, "R": 6586, "I": 8060,
+           "J": 12350, "H": 16620, "Ks": 21590, "K": 21900}
+UVOT_A = {"uvw2": 1928, "uvm2": 2246, "uvw1": 2600, "u": 3465, "b": 4392, "v": 5468, "white": 3471}
+C_A_PER_S = 2.99792458e18
+
+
+def band_frequency(band: str) -> float | None:
+    """The frequency in Hz of an optical / NIR / UVOT band, or of a radio band written like "6 GHz" / "1.4GHz";
+    None when unknown (X-ray bands carry integrated fluxes, not flux densities)."""
+    b = (band or "").strip()
+    low = b.lower().replace(" ", "")
+    for unit, scale in (("ghz", 1e9), ("mhz", 1e6)):
+        if low.endswith(unit):
+            try:
+                return float(low[: -len(unit)]) * scale
+            except ValueError:
+                return None
+    uv = low.replace("uvot", "").strip("/_-")
+    for alias, key in (("w2", "uvw2"), ("m2", "uvm2"), ("w1", "uvw1")):
+        if uv == alias:
+            uv = key
+    if low.startswith("uvot") or uv in ("uvw2", "uvm2", "uvw1", "white"):
+        return C_A_PER_S / UVOT_A[uv] if uv in UVOT_A else None
+    k = band_key(b)
+    return C_A_PER_S / PIVOT_A[k] if k in PIVOT_A else None
+
+
+def sncosmo_band(band: str) -> str:
+    """The sncosmo bandpass name for a band: "ZTF r" → "ztfr", "LSST g" → "lsstg", "r" → "sdssr", "B" → "bessellb",
+    "J" → "2massj". A name sncosmo already knows ("sdssr", "desg") is returned as it is."""
+    if not isinstance(band, str):
+        return band  # an sncosmo Bandpass object
+    b = band.strip()
+    low = b.lower()
+    k = band_key(b)
+    for pre, name in (("ztf", "ztf"), ("lsst", "lsst")):
+        if low.startswith(pre) and k in ("g", "r", "i", "u", "z", "y"):
+            return name + k
+    if k in ("u", "g", "r", "i", "z"):
+        return "sdss" + k
+    if k in ("U", "B", "V", "R", "I"):
+        return "bessell" + k.lower()
+    if k in ("J", "H", "Ks", "K"):
+        return {"J": "2massj", "H": "2massh", "Ks": "2massks", "K": "2massks"}[k]
+    return b
+
+
+def flux_to_mjy(value: float, unit: str) -> float | None:
+    """A flux density in mJy, from mJy / µJy (uJy) / Jy; None for any other unit (an integrated X-ray flux is not a
+    flux density)."""
+    u = (unit or "").strip().replace("μ", "u").replace("µ", "u").lower()
+    scale = {"mjy": 1.0, "ujy": 1e-3, "jy": 1e3}.get(u)
+    return None if scale is None or value is None or value != value else value * scale

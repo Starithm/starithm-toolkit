@@ -103,20 +103,42 @@ def from_starithm_light_curve(lc: dict) -> list[dict]:
     return out
 
 
-def load_photometry(data: Any) -> Table:
-    """Photometry from: a path to a CSV / ECSV / JSON file, a JSON string, a get_event_values answer (dict with
-    `values`), a get_light_curve answer (dict with `light_curves`), or a list of rows (Starithm-shaped or already in
-    this module's columns)."""
+def load_photometry(data: Any, t0_mjd: float | None = None) -> Table:
+    """Photometry from: a path to a CSV / ECSV / JSON file, the name of a table saved in the workspace, a JSON
+    string, a get_event_values answer (dict with `values`), a get_light_curve answer (dict with `light_curves`), or a
+    list of rows (Starithm-shaped or already in this module's columns).
+
+    t0_mjd: the event's T0 as an MJD; rows with only an MJD (get_light_curve's optical bands) get t = (mjd − T0) days
+    in seconds, so the fits can use them."""
+    t = _load(data)
+    if t0_mjd is not None:
+        for row in t:
+            if (row["t"] is None or row["t"] != row["t"]) and row["mjd"] is not None and row["mjd"] == row["mjd"]:
+                row["t"] = (float(row["mjd"]) - float(t0_mjd)) * 86400.0
+        t.meta["t0_mjd"] = float(t0_mjd)
+    return t
+
+
+def _load(data: Any) -> Table:
+    if isinstance(data, str) and not data.lstrip().startswith(("{", "[")) and not Path(data).exists():
+        from .workspace import resolve
+        saved = resolve(data)
+        if saved is None:
+            raise FileNotFoundError(f"no file and no saved table called {data!r}")
+        data = saved
     if isinstance(data, (str, Path)) and Path(str(data)).exists():
         p = Path(str(data))
         if p.suffix.lower() == ".ecsv":
-            return _normalise_table(Table.read(p, format="ascii.ecsv"), source=p.name)
+            raw = Table.read(p, format="ascii.ecsv")
+            t = _normalise_table(raw, source=p.name)
+            t.meta.update({k: v for k, v in raw.meta.items()})
+            return t
         if p.suffix.lower() == ".json":
-            return load_photometry(json.loads(p.read_text()))
+            return _load(json.loads(p.read_text()))
         with p.open(newline="") as f:
             return _from_rows(list(csv.DictReader(f)), default_source=p.name)
     if isinstance(data, str):
-        return load_photometry(json.loads(data))
+        return _load(json.loads(data))
     if isinstance(data, dict):
         if "values" in data:
             return _table(from_starithm_values(data["values"]))

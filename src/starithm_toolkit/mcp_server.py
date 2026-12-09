@@ -1,41 +1,52 @@
 """Local MCP server: the toolkit's functions as tools for an AI assistant. Runs on the user's machine; no sign-in, no
 calls to Starithm. Data reaches it through the assistant: rows from the Starithm MCP (get_event_values,
-get_light_curve), a file path, or rows the user gives.
+get_light_curve), a file path, a table saved in the workspace, or rows the user gives.
 
 Run:  starithm-toolkit-mcp            (stdio; add it to your MCP client's config)
 """
 from __future__ import annotations
 
-import json
-import os
-import tempfile
+import datetime as dt
+import re
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
 from . import __version__
 from .convert import ab_to_vega, mag_to_mjy, mjy_to_mag, vega_to_ab
-from .dust import a_band, correct, irsa_ebv
+from .dust import correct, irsa_ebv
 from .fit import fit_decay
+from .host import host_offset as _host_offset
 from .photometry import load_photometry, to_rows
 from .plot import plot_light_curve
+from .restframe import distance, k_correction_template, rest_frame as _rest_frame
+from .workspace import list_workspace, save_table, workspace_dir
 
 mcp = MCPServer(name="starithm-toolkit", version=__version__, website_url="https://github.com/Starithm/starithm-toolkit", instructions=(
-    "Local analysis tools for transient light curves. Pass photometry as `data`: a file path (CSV / ECSV / JSON), "
-    "the JSON a Starithm MCP tool returned (get_event_values or get_light_curve), or a list of rows. Every point keeps "
-    "its source (e.g. the GCN Circular), so results can be cited. Nothing is sent to Starithm."))
+    "Local analysis tools for transient light curves. Pass photometry as `data`: a file path (CSV / ECSV / JSON), the "
+    "name of a table saved in the workspace, the JSON a Starithm MCP tool returned (get_event_values or "
+    "get_light_curve), or a list of rows. Every point keeps its source (e.g. the GCN Circular), so results can be "
+    "cited. get_light_curve's optical points carry only an MJD: pass t0_mjd (the event's T0) so the fits can use them. "
+    "Typical order: load_photometry → correct_extinction → fit_decay or fit_afterglow → plot_light_curve; "
+    "save_table keeps a table for later. Nothing is sent to Starithm."))
 
 
-def _load(data: Any):
-    return load_photometry(data)
+def _load(data: Any, t0_mjd: float | None = None):
+    return load_photometry(data, t0_mjd=t0_mjd)
+
+
+def _strip(r: dict) -> dict:
+    r.pop("_predict", None)
+    return r
 
 
 @mcp.tool(name="load_photometry")
-def load_photometry_tool(data: Any) -> dict:
+def load_photometry_tool(data: Any, t0_mjd: float | None = None) -> dict:
     """Read photometry into one table (time after T0, band, magnitude or flux, error, limit, system, telescope, source)
-    and return its rows. Use it to check what the other tools will see."""
-    t = _load(data)
-    return {"n_rows": len(t), "rows": to_rows(t)[:500]}
+    and return its rows. Use it to check what the other tools will see. If rows have no time after T0, ask the user
+    for the event's T0 (or take it from the Starithm MCP's event) and pass it as t0_mjd."""
+    t = _load(data, t0_mjd)
+    return {"n_rows": len(t), "rows": to_rows(t)[:500], "rows_without_time": sum(1 for r in t if r["t"] is None or r["t"] != r["t"])}
 
 
 @mcp.tool()
@@ -54,39 +65,141 @@ def convert(value: float, frm: str, to: str, band: str | None = None, error: flo
 
 
 @mcp.tool()
-def correct_extinction(data: Any, ebv_sfd: float | None = None, ra_deg: float | None = None, dec_deg: float | None = None) -> dict:
+def correct_extinction(data: Any, ebv_sfd: float | None = None, ra_deg: float | None = None, dec_deg: float | None = None,
+                       t0_mjd: float | None = None) -> dict:
     """Correct magnitudes for Milky Way dust: m − A_band, A_band = R_band × E(B−V)_SFD (Schlafly & Finkbeiner 2011,
     R_V = 3.1). Give ebv_sfd (e.g. from the Starithm MCP's get_extinction_distance, `e_bv_sfd`), or ra_deg / dec_deg to
-    look it up once from IRSA DUST."""
+    look it up once from IRSA DUST (one request from this machine)."""
     lookup = None
     if ebv_sfd is None:
         if ra_deg is None or dec_deg is None:
             raise ValueError("give ebv_sfd, or ra_deg and dec_deg")
         lookup = irsa_ebv(ra_deg, dec_deg); ebv_sfd = lookup["sfd"]
-    t = correct(_load(data), ebv_sfd)
+    t = correct(_load(data, t0_mjd), ebv_sfd)
     return {"ebv_sfd": ebv_sfd, **({"ebv_lookup": lookup} if lookup else {}), "rule": t.meta["extinction"]["rule"],
             "not_corrected_bands": t.meta.get("not_corrected", []), "rows": to_rows(t)[:500]}
 
 
 @mcp.tool(name="fit_decay")
-def fit_decay_tool(data: Any, model: str = "auto", band: str | None = None, t_min_s: float | None = None, t_max_s: float | None = None) -> dict:
+def fit_decay_tool(data: Any, model: str = "auto", band: str | None = None, t_min_s: float | None = None, t_max_s: float | None = None,
+                   t0_mjd: float | None = None) -> dict:
     """Fit F ∝ t^−α (or a broken power law) with emcee: medians and 16th/84th percentiles, χ², points used (with
     their sources) and limits the fit conflicts with. model: "auto", "power_law", "broken_power_law". Times are seconds
     after T0; use t_min_s / t_max_s to fit the same window as a circular's own decay index."""
-    r = fit_decay(_load(data), model=model, band=band, t_min=t_min_s, t_max=t_max_s)
-    r.pop("_predict", None)
-    return r
+    return _strip(fit_decay(_load(data, t0_mjd), model=model, band=band, t_min=t_min_s, t_max=t_max_s))
+
+
+@mcp.tool()
+def fit_afterglow(data: Any, z: float, jet: str = "tophat", fixed: dict | None = None, posterior: bool = False,
+                  t0_mjd: float | None = None, ebv_sfd: float | None = None) -> dict:
+    """Fit a physical forward-shock afterglow model (afterglowpy, Ryan et al. 2020): E0, θ_c, n0, p, ε_e, ε_B, θ_obs.
+    Needs the redshift z: if unknown, ask the user (or use the Starithm MCP's event values); do not guess one.
+    Pass ebv_sfd to correct Milky Way extinction first. jet: "tophat" (fast) or "gaussian" (≈15× slower; best fit
+    only). fixed: parameters held fixed, default {"theta_obs": 0, "log10_eps_e": -1}; pass {} to free all.
+    posterior=True runs emcee (top-hat ≈ 1–2 min) for intervals. Optical-only data leave E0, n0, ε_e, ε_B degenerate:
+    say so when reporting. Needs: pip install 'starithm-toolkit[afterglow]'."""
+    from .afterglow import fit_afterglow as _fit
+    t = _load(data, t0_mjd)
+    if ebv_sfd is not None:
+        t = correct(t, ebv_sfd)
+    if jet == "gaussian" and posterior:
+        raise ValueError("posterior sampling is only offered for the top-hat jet (the Gaussian jet is ≈15× slower)")
+    return _strip(_fit(t, z, jet=jet, fixed=fixed, posterior=posterior))
+
+
+@mcp.tool()
+def rest_frame(data: Any, z: float, beta: float, t0_mjd: float | None = None, ebv_sfd: float | None = None) -> dict:
+    """Rest-frame view of a light curve for a power-law spectrum F_ν ∝ ν^−β (afterglows): absolute AB magnitudes
+    (M = m − DM − K, K = −2.5 (1 − β) log10(1 + z)), rest-frame times and L_ν. Needs z and the spectral index β:
+    ask the user for β or take it from a circular (optical afterglows are often β ≈ 0.5–1); never assume one silently.
+    Planck18 cosmology. Pass ebv_sfd to correct Milky Way extinction first."""
+    t = _load(data, t0_mjd)
+    if ebv_sfd is not None:
+        t = correct(t, ebv_sfd)
+    r = _rest_frame(t, z, beta)
+    return {"rest_frame": r.meta["rest_frame"], "rows": to_rows(r)[:500]}
+
+
+@mcp.tool()
+def k_correction(source: str, z: float, band_obs: str, band_rest: str | None = None, phase_days: float = 0.0) -> dict:
+    """Template k-correction K_QR (M_R = m_Q − DM − K) for supernovae and other spectral templates, with sncosmo:
+    source e.g. "hsiao" (SN Ia), "salt2", "nugent-sn2p", "nugent-sn1bc"; phase in rest-frame days from the template's
+    reference (peak for Ia templates). The first use of a template downloads it once from sncosmo's data server and
+    caches it; tell the user. Needs: pip install 'starithm-toolkit[sn]'."""
+    return k_correction_template(source, z, band_obs, band_rest, phase_days)
+
+
+@mcp.tool(name="distance")
+def distance_tool(z: float) -> dict:
+    """Luminosity and angular-diameter distance, distance modulus and kpc per arcsec at redshift z (Planck18)."""
+    return distance(z)
+
+
+@mcp.tool()
+def host_offset(ra_deg: float, dec_deg: float, host_ra_deg: float, host_dec_deg: float, pos_err_arcsec: float | None = None,
+                host_err_arcsec: float | None = None, z: float | None = None, r_e_arcsec: float | None = None,
+                host_mag_r: float | None = None) -> dict:
+    """Offset of a transient from a candidate host: arcsec and position angle; kpc with the host's z; host-normalised
+    with the half-light radius r_e; and the chance-coincidence probability P_cc (Berger 2010) with the host's r-band
+    magnitude. Ask the user for the host's position, z, r_e and magnitude when they are not in the conversation."""
+    return _host_offset(ra_deg, dec_deg, host_ra_deg, host_dec_deg, pos_err_arcsec, host_err_arcsec, z, r_e_arcsec, host_mag_r)
 
 
 @mcp.tool(name="plot_light_curve")
-def plot_light_curve_tool(data: Any, path: str | None = None, fit: bool = True, title: str | None = None) -> dict:
-    """Plot magnitude against time after T0 (log), limits as open triangles, with the fit if `fit`. Writes a PNG or PDF
-    (default: a temporary PNG) and returns its path."""
-    t = _load(data)
-    f = fit_decay(t) if fit else None
-    out = path or os.path.join(tempfile.gettempdir(), "starithm-light-curve.png")
-    plot_light_curve(t, out, fit=f, title=title)
-    return {"path": out, **({"fit": {k: v for k, v in f.items() if k != "_predict"}} if f else {})}
+def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay", title: str | None = None,
+                          t0_mjd: float | None = None, z: float | None = None) -> dict:
+    """Plot magnitude against time after T0 (log), limits as open triangles, with a fit: fit = "decay" (power law,
+    default), "afterglow" (afterglowpy best fit; needs z) or "none". Writes a PNG or PDF (default: the workspace's
+    plots/ folder) and returns its path."""
+    t = _load(data, t0_mjd)
+    f = None
+    if fit == "decay":
+        f = fit_decay(t)
+    elif fit == "afterglow":
+        if z is None:
+            raise ValueError("an afterglow fit needs z")
+        from .afterglow import fit_afterglow as _fit
+        f = _fit(t, z)
+    if path is None:
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "-", title or "light-curve").strip("-") or "light-curve"
+        d = workspace_dir() / "plots"; d.mkdir(exist_ok=True)
+        path = str(d / f"{stem}-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.png")
+    plot_light_curve(t, path, fit=f, title=title)
+    return {"path": path, **({"fit": _strip(dict(f))} if f else {})}
+
+
+@mcp.tool(name="save_table")
+def save_table_tool(data: Any, name: str, note: str = "", overwrite: bool = False, t0_mjd: float | None = None,
+                    ebv_sfd: float | None = None) -> dict:
+    """Save photometry to the local workspace as <name>.ecsv (with a note and its sources) so it can be used later by
+    name. Pass ebv_sfd to save it extinction-corrected."""
+    t = _load(data, t0_mjd)
+    if ebv_sfd is not None:
+        t = correct(t, ebv_sfd)
+    return {"path": str(save_table(t, name, note=note, overwrite=overwrite)), "rows": len(t)}
+
+
+@mcp.tool(name="list_workspace")
+def list_workspace_tool() -> dict:
+    """What is in the local workspace ($STARITHM_WORKSPACE or ~/starithm-workspace): saved tables, plots, the FITS index."""
+    return list_workspace()
+
+
+@mcp.tool(name="index_fits")
+def index_fits_tool(folder: str, recursive: bool = True) -> dict:
+    """Index the headers of the user's FITS images in a folder (read-only; headers only, never pixels): object,
+    time, filter, exposure, telescope, WCS centre and footprint. Run again to pick up new or changed files."""
+    from .fits_index import index_fits
+    return index_fits(folder, recursive=recursive)
+
+
+@mcp.tool(name="find_fits")
+def find_fits_tool(ra_deg: float | None = None, dec_deg: float | None = None, radius_deg: float = 0.25, filter: str | None = None,
+                   mjd_from: float | None = None, mjd_to: float | None = None, object: str | None = None) -> dict:
+    """Find indexed frames covering a position (WCS footprint, or pointing within radius_deg without a WCS), in a
+    time range (MJD), filter or object name. Sorted by time."""
+    from .fits_index import find_fits
+    return find_fits(ra_deg, dec_deg, radius_deg, filter, mjd_from, mjd_to, object)
 
 
 @mcp.tool()
@@ -94,6 +207,7 @@ def about() -> dict:
     """What this toolkit is and how to use it with the Starithm MCP."""
     return {"name": "starithm-toolkit", "version": __version__,
             "with_starithm_mcp": "Get rows with the Starithm MCP (get_event_values, get_light_curve), pass them here as `data`.",
+            "workspace": str(workspace_dir(create=False)),
             "source": "https://github.com/Starithm/starithm-toolkit", "licence": "BSD-3-Clause"}
 
 
