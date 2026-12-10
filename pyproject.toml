@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "starithm-toolkit"
-version = "0.3.1"
+version = "0.3.2"
 description = "Open-source analysis tools and a local MCP server for transient astronomy: light-curve and afterglow fits, extinction, k-corrections, host offsets, FITS indexing, plots."
 readme = "README.md"
 license = "BSD-3-Clause"
@@ -28,8 +28,9 @@ dependencies = [
 
 [project.optional-dependencies]
 afterglow = ["afterglowpy>=0.8"]
+interactive = ["plotly>=5.15"]
 sn = ["sncosmo>=2.10"]
-all = ["afterglowpy>=0.8", "sncosmo>=2.10"]
+all = ["afterglowpy>=0.8", "sncosmo>=2.10", "plotly>=5.15"]
 dev = ["pytest>=8"]
 
 [project.scripts]
