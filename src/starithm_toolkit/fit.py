@@ -138,9 +138,20 @@ def fit_decay(table, model: str = "auto", band: str | None = None, t_min: float 
         i = bands.index(bname); xx = math.log10(tt / DAY)
         yy = med[i] - (med[nb] * min(xx, med[nb + 2]) + med[nb + 1] * max(xx - med[nb + 2], 0) if use_broken else med[nb] * xx)
         return yy / -0.4
+    draws = chain[rng.choice(len(chain), size=min(200, len(chain)), replace=False)]
+
+    def predict_band(bname, tt):
+        """16th / 84th percentile magnitude of the posterior at time tt (s) in band bname."""
+        i = bands.index(bname); xx = math.log10(tt / DAY)
+        if use_broken:
+            yy = draws[:, i] - (draws[:, nb] * np.minimum(xx, draws[:, nb + 2]) + draws[:, nb + 1] * np.maximum(xx - draws[:, nb + 2], 0))
+        else:
+            yy = draws[:, i] - draws[:, nb] * xx
+        m = yy / -0.4
+        return float(np.percentile(m, 16)), float(np.percentile(m, 84))
     conflicts = [{"band": b, "t_s": tt, "limit": m, "fit_predicts": round(predict(b, tt), 3), "source": src}
                  for tt, m, b, src in lims if b in bands and predict(b, tt) < m]
     return {"fit": out, "points_used": [{"t_s": p[0], "mag": p[1], "band": p[3], "source": p[4]} for p in pts],
             **({"limits_in_conflict": conflicts} if conflicts else {}),
-            "_predict": predict,
+            "_predict": predict, "_predict_band": predict_band,
             "method": "emcee (Foreman-Mackey et al. 2013) on y = -0.4 m; flat priors; see starithm_toolkit.fit docstring"}

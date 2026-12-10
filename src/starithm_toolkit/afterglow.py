@@ -211,6 +211,8 @@ def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = Non
                 best = type("B", (), {"x": allx[i_best], "cost": -lp[i_best]})()
             best_from = "the posterior's best sample, refined by least squares (the least-squares starts had stopped in a local minimum)"
         posterior_acc = round(float(np.mean(sampler.acceptance_fraction)), 3)
+        # Draws kept for plots: the model's 16–84 % band at any time and frequency.
+        draws = chain[rng.choice(len(chain), size=min(60, len(chain)), replace=False)]
     chi2 = float(2 * best.cost); n = len(y); dof = n - len(names)
     bestp = full(best.x)
     best_ab = a_b(best.x)
@@ -238,6 +240,11 @@ def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = Non
     def model(t_s, nu_hz):
         return model_flux_mjy(bestp, z, t_s, nu_hz, jet) * host_factor(nu_hz, z, best_ab)
 
+    def band(t_s, nu_hz):
+        """16th and 84th percentile of the posterior's model flux density (mJy) at these times / frequencies."""
+        fs = np.array([model_flux_mjy(full(x), z, t_s, nu_hz, jet) * host_factor(nu_hz, z, a_b(x)) for x in draws])
+        return np.percentile(fs, 16, axis=0), np.percentile(fs, 84, axis=0)
+
     def predict(band, tt):
         f = model([tt], [band_frequency(band)])[0]
         return mjy_to_mag(f)[0] if f > 0 else float("nan")
@@ -252,6 +259,7 @@ def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = Non
             "_predict": predict,
             # Model flux density (mJy) at any times (s) and frequencies (Hz): flux-density plots and spectra use it.
             "_model": model,
+            **({"_band": band} if posterior else {}),
             "method": "afterglowpy (Ryan et al. 2020) forward-shock model; bounded least squares in log10 flux"
                       + ("; emcee (Foreman-Mackey et al. 2013) flat priors in the bounds" if posterior else "")
                       + "; see starithm_toolkit.afterglow docstring for what is not modelled"}

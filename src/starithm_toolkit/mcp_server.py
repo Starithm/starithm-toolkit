@@ -20,7 +20,7 @@ from .dust import correct, irsa_ebv
 from .fit import fit_decay
 from .host import host_offset as _host_offset
 from .photometry import load_photometry, to_rows
-from .plot import plot_flux_density, plot_light_curve, plot_sed
+from .plot import draft_caption, plot_flux_density, plot_light_curve, plot_sed
 from .fluxdensity import xray_to_flux_density
 from .style import list_styles, resolve as resolve_style
 from .restframe import distance, k_correction_template, rest_frame as _rest_frame
@@ -29,7 +29,8 @@ from .workspace import list_workspace, save_table, workspace_dir
 mcp = MCPServer(name="starithm-toolkit", version=__version__, website_url="https://github.com/Starithm/starithm-toolkit", instructions=(
     "Local analysis tools for transient light curves. Pass photometry as `data`: a file path (CSV / ECSV / JSON), the "
     "name of a table saved in the workspace, the JSON a Starithm MCP tool returned (get_event_values or "
-    "get_light_curve), or a list of rows. Every point keeps its source (e.g. the GCN Circular), so results can be "
+    "get_light_curve), a list of rows, or a list of such sources to combine (the user's own file with the circulars' "
+    "values: their points are drawn as 'this work'). Every point keeps its source (e.g. the GCN Circular), so results can be "
     "cited. get_light_curve's optical points carry only an MJD: pass t0_mjd (the event's T0) so the fits can use them. "
     "Typical order: load_photometry → correct_extinction → fit_decay or fit_afterglow → plot_light_curve; for "
     "multi-wavelength afterglows, plot_light_curve(y=\"flux_density\") and plot_sed show radio to X-ray together "
@@ -59,7 +60,8 @@ def _load(data: Any, t0_mjd: float | None = None):
 
 def _strip(r: dict) -> dict:
     r.pop("_predict", None)
-    r.pop("_model", None)
+    for k in ("_model", "_band", "_predict_band"):
+        r.pop(k, None)
     return r
 
 
@@ -209,7 +211,8 @@ def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay"
                           ebv_sfd: float | None = None, photon_index: float | None = None, at_kev: float = 1.0,
                           photon_index_source: str = "", scale: Any = "auto", posterior: bool = False,
                           fixed: dict | None = None, bin_dex: float | None = None, t_min_s: float | None = None,
-                          t_max_s: float | None = None, host_extinction: bool = False, style: Any = None) -> dict:
+                          t_max_s: float | None = None, host_extinction: bool = False, style: Any = None,
+                          markers: str = "band", residuals: bool = False, uncertainty: bool = True, labels: str = "legend") -> dict:
     """Plot a light curve with a fit. y = "magnitude" (default: magnitude against log time) or "flux_density" (mJy
     against days, both log, every band radio to X-ray, the way afterglow papers show them; bands spread apart by
     scale="auto" with the factors in the legend, None, or {band: factor}). fit = "decay" (power law; magnitude only),
@@ -218,7 +221,13 @@ def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay"
     posterior / fixed / bin_dex / t_min_s / t_max_s / host_extinction go to the afterglow fit (all data are still plotted).
     style: a journal's figure format, "mnras", "aanda", "aas" or "nature", or a dict such as {"preset": "mnras",
     "column": "double"} or {"width_pt": <the paper's \\the\\columnwidth>, "font_size": 8} (plot_styles lists them). Ask
-    the user which journal when they want a figure for a paper; save as .pdf for vector output. Writes a PNG or PDF (default: the workspace's plots/ folder)
+    the user which journal when they want a figure for a paper; save as .pdf for vector output.
+    data may be a LIST of sources to plot together, e.g. ["my_photometry.csv", <get_event_values answer>,
+    <get_light_curve answer>]; {"data": ..., "label": "LT/IO:O", "own": true} names a source and marks it as the user's
+    own. The user's own points are drawn filled ("this work") and Circular values open. markers="source": one shape
+    per telescope / Circular, labelled in the legend. residuals=True: an observed − model panel. uncertainty: shade the
+    fit's 16–84 % band (with posterior=True). labels="edge": band names at the right end of each curve (flux density).
+    The answer includes a draft caption to edit. Writes a PNG or PDF (default: the workspace's plots/ folder)
     and returns its path."""
     t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source)
     f = None
@@ -234,12 +243,14 @@ def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay"
                  host_extinction=host_extinction)
     path = path or _plot_path(title, "light-curve")
     if y == "flux_density":
-        plot_flux_density(t, path, fit=f, title=title, scale=scale, style=style)
+        plot_flux_density(t, path, fit=f, title=title, scale=scale, style=style, markers=markers, residuals=residuals,
+                          uncertainty=uncertainty, labels=labels)
     elif y == "magnitude":
-        plot_light_curve(t, path, fit=f, title=title, style=style)
+        plot_light_curve(t, path, fit=f, title=title, style=style, markers=markers, residuals=residuals, uncertainty=uncertainty)
     else:
         raise ValueError('y is "magnitude" or "flux_density"')
-    return {"path": path, "format": resolve_style(style).describe(), **({"fit": _strip(dict(f))} if f else {}),
+    return {"path": path, "format": resolve_style(style).describe(), "caption_draft": draft_caption(t, f, y),
+            **({"fit": _strip(dict(f))} if f else {}),
             **({"xray_conversion": t.meta["xray_conversion"]} if "xray_conversion" in t.meta else {})}
 
 
