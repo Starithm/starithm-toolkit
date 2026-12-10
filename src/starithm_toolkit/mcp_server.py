@@ -22,6 +22,7 @@ from .host import host_offset as _host_offset
 from .photometry import load_photometry, to_rows
 from .plot import plot_flux_density, plot_light_curve, plot_sed
 from .fluxdensity import xray_to_flux_density
+from .style import list_styles, resolve as resolve_style
 from .restframe import distance, k_correction_template, rest_frame as _rest_frame
 from .workspace import list_workspace, save_table, workspace_dir
 
@@ -208,13 +209,16 @@ def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay"
                           ebv_sfd: float | None = None, photon_index: float | None = None, at_kev: float = 1.0,
                           photon_index_source: str = "", scale: Any = "auto", posterior: bool = False,
                           fixed: dict | None = None, bin_dex: float | None = None, t_min_s: float | None = None,
-                          t_max_s: float | None = None, host_extinction: bool = False) -> dict:
+                          t_max_s: float | None = None, host_extinction: bool = False, style: Any = None) -> dict:
     """Plot a light curve with a fit. y = "magnitude" (default: magnitude against log time) or "flux_density" (mJy
     against days, both log, every band radio to X-ray, the way afterglow papers show them; bands spread apart by
     scale="auto" with the factors in the legend, None, or {band: factor}). fit = "decay" (power law; magnitude only),
     "afterglow" (afterglowpy; needs z; with y="flux_density" the model is drawn at every band's frequency, so bands
     it was not fitted to show a prediction) or "none". X-ray as flux density needs photon_index (see fit_afterglow).
-    posterior / fixed / bin_dex / t_min_s / t_max_s / host_extinction go to the afterglow fit (all data are still plotted). Writes a PNG or PDF (default: the workspace's plots/ folder)
+    posterior / fixed / bin_dex / t_min_s / t_max_s / host_extinction go to the afterglow fit (all data are still plotted).
+    style: a journal's figure format, "mnras", "aanda", "aas" or "nature", or a dict such as {"preset": "mnras",
+    "column": "double"} or {"width_pt": <the paper's \\the\\columnwidth>, "font_size": 8} (plot_styles lists them). Ask
+    the user which journal when they want a figure for a paper; save as .pdf for vector output. Writes a PNG or PDF (default: the workspace's plots/ folder)
     and returns its path."""
     t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source)
     f = None
@@ -230,12 +234,12 @@ def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay"
                  host_extinction=host_extinction)
     path = path or _plot_path(title, "light-curve")
     if y == "flux_density":
-        plot_flux_density(t, path, fit=f, title=title, scale=scale)
+        plot_flux_density(t, path, fit=f, title=title, scale=scale, style=style)
     elif y == "magnitude":
-        plot_light_curve(t, path, fit=f, title=title)
+        plot_light_curve(t, path, fit=f, title=title, style=style)
     else:
         raise ValueError('y is "magnitude" or "flux_density"')
-    return {"path": path, **({"fit": _strip(dict(f))} if f else {}),
+    return {"path": path, "format": resolve_style(style).describe(), **({"fit": _strip(dict(f))} if f else {}),
             **({"xray_conversion": t.meta["xray_conversion"]} if "xray_conversion" in t.meta else {})}
 
 
@@ -245,10 +249,11 @@ def plot_sed_tool(data: Any, times_days: list[float], z: float | None = None, pa
                   photon_index: float | None = None, at_kev: float = 1.0, photon_index_source: str = "",
                   window_dex: float = 0.15, posterior: bool = False, fixed: dict | None = None,
                   bin_dex: float | None = None, t_min_s: float | None = None, t_max_s: float | None = None,
-                  host_extinction: bool = False) -> dict:
+                  host_extinction: bool = False, style: Any = None) -> dict:
     """Spectra (flux density against frequency, both log) at the given times after T0 in days: the afterglowpy
     model from radio to X-ray (fitted to the data when z is given) and the data within ±window_dex in log time of each
-    epoch. Shows where the synchrotron breaks sit and which bands constrain them. Writes a PNG or PDF."""
+    epoch. Shows where the synchrotron breaks sit and which bands constrain them. style: as for plot_light_curve.
+    Writes a PNG or PDF."""
     t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source)
     f = None
     if z is not None:
@@ -256,8 +261,18 @@ def plot_sed_tool(data: Any, times_days: list[float], z: float | None = None, pa
         f = _fit(t, z, fixed=fixed, posterior=posterior, bin_dex=bin_dex, t_min_s=t_min_s, t_max_s=t_max_s,
                  host_extinction=host_extinction)
     path = path or _plot_path(title, "spectrum")
-    plot_sed(t, path, times_days, fit=f, window_dex=window_dex, title=title)
-    return {"path": path, **({"fit": _strip(dict(f))} if f else {})}
+    plot_sed(t, path, times_days, fit=f, window_dex=window_dex, title=title, style=style)
+    return {"path": path, "format": resolve_style(style).describe(), **({"fit": _strip(dict(f))} if f else {})}
+
+
+@_tool(name="plot_styles")
+def plot_styles_tool() -> dict:
+    """Journal figure formats the plot tools accept as style=: each preset's single- and double-column width (in, mm,
+    TeX pt), font, dpi, palette, ticks and where its numbers come from. For an exact fit, pass the paper's own
+    \\the\\columnwidth as width_pt."""
+    return {"presets": list_styles(),
+            "settings": ["preset", "column", "width_pt", "width_in", "width_mm", "aspect", "font_family", "font_size",
+                         "usetex", "palette", "dpi", "ticks"]}
 
 
 @_tool(name="xray_to_flux_density")

@@ -121,3 +121,32 @@ def test_flux_density_plot_and_spectra_write_files(tmp_path):
     k = auto_scale({"6 GHz": 6e9, "10 GHz": 1e10, "22 GHz": 2.2e10, "97 GHz": 9.7e10, "J": 2.4e14, "z": 3.3e14, "i": 4e14, "1 keV": KEV_HZ})
     assert [k[x] for x in ("6 GHz", "10 GHz", "22 GHz", "97 GHz")] == [2.0, 1.0, 0.5, 0.25]
     assert k["1 keV"] == 1.0 and k["J"] == 2.0 and k["i"] == 0.5
+
+
+def test_journal_styles_set_size_fonts_and_metadata(tmp_path):
+    from PIL import Image
+    from starithm_toolkit.plot import plot_light_curve
+    from starithm_toolkit.style import resolve
+    assert resolve("mnras").width_in == pytest.approx(244 / 72.27)          # mnras.cls column
+    assert resolve({"preset": "mnras", "column": "double"}).width_in == pytest.approx(508 / 72.27)
+    assert resolve({"preset": "aanda", "width_pt": 255.0}).width_in == pytest.approx(255 / 72.27)
+    with pytest.raises(ValueError):
+        resolve("science-advances")
+    with pytest.raises(ValueError):
+        resolve({"preset": "mnras", "colour": "red"})
+    t = _tab([{"t": 1e4 * 2 ** i, "band": "r", "mag": 18 + 0.5 * i, "mag_err": 0.05, "system": "AB", "source": "GCN 1"} for i in range(5)])
+    png = plot_light_curve(t, str(tmp_path / "a.png"), style="mnras")
+    w, h = Image.open(png).size
+    assert abs(w - 244 / 72.27 * 300) <= 1                                   # 300 dpi at the column width
+    assert "starithm-toolkit" in Image.open(png).info.get("Software", "")    # credit in metadata, not on the figure
+    pdf = plot_light_curve(t, str(tmp_path / "a.pdf"), style={"preset": "nature", "column": "double"})
+    assert (tmp_path / "a.pdf").read_bytes()[:4] == b"%PDF"
+    default = plot_light_curve(t, str(tmp_path / "d.png"))
+    assert Image.open(default).size == (960, 660)                           # screen default unchanged
+
+
+def test_mcp_lists_styles():
+    from starithm_toolkit.mcp_server import plot_styles_tool
+    s = plot_styles_tool()
+    assert {"mnras", "aanda", "aas", "nature", "default"} <= set(s["presets"])
+    assert s["presets"]["mnras"]["single"]["width_pt"] == 244.0

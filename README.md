@@ -52,6 +52,7 @@ The assistant passes the Starithm MCP's rows to this toolkit's tools.
 | `save_table` / `list_workspace` | Keeps tables in a local workspace (`$STARITHM_WORKSPACE`, default `~/starithm-workspace`) with a note and their sources, to use later by name. Plots go to its `plots/` folder. |
 | `plot_light_curve` | Plots a light curve with a fit. `y="magnitude"`: magnitude against log time, limits as open triangles, a decay or afterglow fit, colours by filter family. `y="flux_density"`: mJy against days on log-log axes, every band from radio to X-ray spread apart with the factors in the legend (×2, /4, as afterglow papers do), and the afterglow model drawn at every band's frequency. Writes a PNG or PDF. |
 | `plot_sed` | Spectra: flux density against frequency at chosen times, the afterglow model from radio to X-ray with the data taken near each time. Shows where the synchrotron breaks sit. |
+| `plot_styles` | Journal figure formats the plot tools take as `style=`: MNRAS, A&A, AAS, Nature (single or double column), or your own `\the\columnwidth`. Sets width, serif / sans-serif font at 7–8 pt, inward ticks on all sides, a colour-blind-safe palette and 300 dpi; save as .pdf for vector output. |
 | `xray_to_flux_density` | Turns integrated X-ray fluxes (e.g. Swift-XRT 0.3–10 keV, erg cm⁻² s⁻¹) into flux densities in mJy at one energy, for a power-law spectrum of photon index Γ that you give (and say where it came from). |
 
 ### In Python
@@ -84,6 +85,9 @@ plot_light_curve(t, "afterglow.png", fit=a)
   for a power-law spectrum, F_ν(E0) = F · E0^−β / ∫E^−β dE · h with β = Γ − 1. The photon index is an assumption:
   every converted table records it and where it came from. In a joint fit, `bin_dex` bins dense bands in log time
   and keeps each bin's error floor.
+- **Figure styles:** MNRAS widths from `mnras.cls` (244 pt column, 508 pt text). A&A (88 / 170 mm), AAS (88 / 185 mm)
+  and Nature (89 / 183 mm) from their authors' guidance; for an exact fit pass `{"width_pt": <\the\columnwidth>}`.
+  Colours: Okabe & Ito (2008). Files carry "starithm-toolkit <version>" in their metadata, never on the figure.
 - **Rest frame and distances:** Planck18 (astropy), the same as the Starithm MCP.
 - **Times:** all times are seconds after the event's T0. To compare with a decay index quoted in a circular, fit the
   same time window (`t_min_s` / `t_max_s`). Circulars usually quote one telescope over a short stretch.

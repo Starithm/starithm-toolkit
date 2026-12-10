@@ -2,6 +2,7 @@
 triangles, the fit (from fit.fit_decay) as lines. Saved to a file; nothing is shown on screen."""
 from __future__ import annotations
 
+import functools
 import math
 
 import matplotlib
@@ -11,14 +12,51 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 from .convert import band_key  # noqa: E402
+from .style import Style, resolve  # noqa: E402
+
+
+def _styled(fn):
+    """Draw under a journal style (style.py): style=None keeps the screen default; "mnras", "aanda", "aas", "nature" or
+    a dict set size, fonts, ticks, colours and dpi. The resolved style is passed on as _st."""
+    @functools.wraps(fn)
+    def wrapper(*a, style=None, **k):
+        st = resolve(style)
+        with plt.rc_context(st.rc()):
+            return fn(*a, _st=st, **k)
+    return wrapper
+
+
+def _fs(st: Style, kind: str, default: float) -> float:
+    """Font size for in-plot text / legends / titles: the old fixed sizes on screen, the style's sizes in a journal style."""
+    if st.name == "default":
+        return default
+    return {"text": st.font_size - 1, "legend": st.font_size - 1, "title": st.font_size}[kind]
+
+
+def _ms(st: Style, default: float) -> float:
+    return default if st.name == "default" else plt.rcParams["lines.markersize"]
+
+
+def _save(fig, path: str, st: Style) -> None:
+    from pathlib import Path
+    from . import __version__
+    p = Path(path).expanduser()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    # Credit in the file's metadata only, never on the figure (it goes into the user's paper).
+    meta = {"Software": f"starithm-toolkit {__version__} (doi:10.5281/zenodo.25035040)"} if p.suffix.lower() in (".png", ".pdf") else None
+    if p.suffix.lower() == ".pdf":
+        meta = {"Creator": meta["Software"]}
+    fig.savefig(p, dpi=st.dpi if p.suffix.lower() not in (".pdf", ".svg", ".eps") else None, metadata=meta)
+    plt.close(fig)
 
 DAY = 86400.0
 KEY_ORDER = ["uvw2", "uvm2", "uvw1", "U", "u", "B", "g", "V", "R", "r", "I", "i", "z", "y", "J", "H", "Ks", "K"]
 MARKERS = ["o", "s", "D", "^", "P", "X"]
 
 
-def plot_light_curve(table, path: str, fit: dict | None = None, title: str | None = None) -> str:
-    """Write the plot to `path` (.png or .pdf) and return the path."""
+@_styled
+def plot_light_curve(table, path: str, fit: dict | None = None, title: str | None = None, _st: Style = None) -> str:
+    """Write the plot to `path` (.png or .pdf) and return the path. style=: see style.py."""
     rows = [r for r in table if r["t"] is not None and r["t"] > 0 and r["mag"] is not None and r["mag"] == r["mag"]]
     if not rows:
         raise ValueError("nothing to plot: no magnitudes with a time after T0")
@@ -28,15 +66,14 @@ def plot_light_curve(table, path: str, fit: dict | None = None, title: str | Non
     # One colour per filter family (r, r', SDSS-r share one), a different marker for each label in it.
     fam = {b: band_key(b.replace(" (Vega)", "")) for b in bands}
     families = sorted(set(fam.values()), key=lambda k: (KEY_ORDER.index(k) if k in KEY_ORDER else len(KEY_ORDER), k))
-    many = len(families) > 10
-    colours = plt.get_cmap("tab20" if many else "tab10")
-    colour = {k: colours(i % (20 if many else 10)) for i, k in enumerate(families)}
+    cl = _st.colours(len(families))
+    colour = {k: cl[i] for i, k in enumerate(families)}
     bands.sort(key=lambda b: (families.index(fam[b]), b))  # legend in wavelength order, families together
     marker = {}
     for k in families:
         for j, b in enumerate(x for x in bands if fam[x] == k):
             marker[b] = MARKERS[j % len(MARKERS)]
-    fig, ax = plt.subplots(figsize=(6.4, 4.4), dpi=150)
+    fig, ax = plt.subplots(figsize=_st.figsize(4.4 / 6.4 if _st.name == "default" else None), dpi=150)
     afterglow = bool(fit and fit.get("fit") and "best_fit" in fit["fit"])
     tt = np.logspace(math.log10(min(r["t"] for r in rows)), math.log10(max(r["t"] for r in rows)), 200)
     drawn = set()
@@ -47,9 +84,9 @@ def plot_light_curve(table, path: str, fit: dict | None = None, title: str | Non
         if det:
             ax.errorbar([r["t"] / DAY for r in det], [r["mag"] for r in det],
                         yerr=[0 if (r["mag_err"] is None or r["mag_err"] != r["mag_err"]) else r["mag_err"] for r in det],
-                        fmt=marker[b], ms=4, color=c, label=b, capsize=2, lw=1)
+                        fmt=marker[b], ms=_ms(_st, 4), color=c, label=b, capsize=2 if _st.name == "default" else None, lw=1)
         if lim:
-            ax.plot([r["t"] / DAY for r in lim], [r["mag"] for r in lim], "v", mfc="none", color=c, ms=6,
+            ax.plot([r["t"] / DAY for r in lim], [r["mag"] for r in lim], "v", mfc="none", color=c, ms=_ms(_st, 6) * (1 if _st.name == "default" else 1.4),
                     label=None if det else f"{b} (limit)")
         if fit and fit.get("fit") and b in fit["fit"]["bands"] and fit.get("_predict"):
             key = fam[b] if afterglow else b  # an afterglow model depends only on frequency: one line per family
@@ -78,15 +115,13 @@ def plot_light_curve(table, path: str, fit: dict | None = None, title: str | Non
             txt = f"α = {f['alpha']['median']:.2f} +{f['alpha']['plus']:.2f}/−{f['alpha']['minus']:.2f}"
         else:
             txt = f"α₁ = {f['alpha_1']['median']:.2f}, α₂ = {f['alpha_2']['median']:.2f}, t_b = {f['t_break_s']['median'] / DAY:.2f} d"
-        ax.text(0.02, 0.03, txt, transform=ax.transAxes, fontsize=8)
+        if _st.name == "default":  # in a journal style the fit's numbers belong in the caption
+            ax.text(0.02, 0.03, txt, transform=ax.transAxes, fontsize=_fs(_st, "text", 8))
     if title:
-        ax.set_title(title, fontsize=10)
-    ax.legend(fontsize=7, frameon=False)
+        ax.set_title(title, fontsize=_fs(_st, "title", 10))
+    ax.legend(fontsize=_fs(_st, "legend", 7), frameon=False, loc="best" if _st.name != "default" else None)
     fig.tight_layout()
-    from pathlib import Path
-    Path(path).expanduser().parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(Path(path).expanduser())
-    plt.close(fig)
+    _save(fig, path, _st)
     return path
 
 
@@ -118,7 +153,8 @@ def _factor_text(k: float) -> str:
     return f" × {k:g}" if k > 1 else f" / {1 / k:g}"
 
 
-def plot_flux_density(table, path: str, fit: dict | None = None, title: str | None = None, scale="auto") -> str:
+@_styled
+def plot_flux_density(table, path: str, fit: dict | None = None, title: str | None = None, scale="auto", _st: Style = None) -> str:
     """Flux density (mJy) against time since T0 (days), both log: every band with a known frequency, radio to X-ray,
     limits as open triangles, and an afterglow fit's model at each band's frequency (a fit to some bands is drawn as a
     prediction for the others). scale: "auto" (spread bands apart, factors in the legend), None, or {band: factor}.
@@ -138,22 +174,23 @@ def plot_flux_density(table, path: str, fit: dict | None = None, title: str | No
         nu_of.setdefault(p["band"], p["nu"])
     bands = sorted(nu_of, key=lambda b: nu_of[b])
     k = auto_scale(nu_of) if scale == "auto" else ({} if scale is None else dict(scale))
-    colours = plt.get_cmap("tab20" if len(bands) > 10 else "tab10")
-    fig, ax = plt.subplots(figsize=(6.4, 5.2), dpi=150)
+    cl = _st.colours(len(bands))
+    fig, ax = plt.subplots(figsize=_st.figsize(5.2 / 6.4 if _st.name == "default" else 0.85), dpi=150)
     model = fit.get("_model") if fit and fit.get("fit") else None
     t_all = [p["t"] for p in pts]
     tt = np.logspace(math.log10(min(t_all)) - 0.15, math.log10(max(t_all)) + 0.15, 200)
     for i, b in enumerate(bands):
-        c, f = colours(i % (20 if len(bands) > 10 else 10)), k.get(b, 1.0)
+        c, f = cl[i], k.get(b, 1.0)
         det = [p for p in pts if p["band"] == b and not p["limit"]]
         lim = [p for p in pts if p["band"] == b and p["limit"]]
         lab = f"{_band_label(b, nu_of[b])}{_factor_text(f)}"
         if det:
             ax.errorbar([p["t"] / DAY for p in det], [p["f"] * f for p in det],
                         yerr=[0 if p["f_err"] != p["f_err"] else p["f_err"] * f for p in det],
-                        fmt=MARKERS[i % len(MARKERS)], ms=4, color=c, capsize=2, lw=1, label=lab)
+                        fmt=MARKERS[i % len(MARKERS)], ms=_ms(_st, 4) * (0.6 if len(det) > 50 else 1), color=c,
+                        capsize=2 if _st.name == "default" else None, lw=1 if len(det) <= 50 else 0.6, label=lab)
         if lim:
-            ax.plot([p["t"] / DAY for p in lim], [p["f"] * f for p in lim], "v", mfc="none", color=c, ms=6,
+            ax.plot([p["t"] / DAY for p in lim], [p["f"] * f for p in lim], "v", mfc="none", color=c, ms=_ms(_st, 6) * (1 if _st.name == "default" else 1.4),
                     label=None if det else f"{lab} (limit)")
         if model is not None:
             ax.plot(tt / DAY, np.asarray(model(tt, np.full_like(tt, nu_of[b]))) * f, "-", color=c, lw=1, alpha=0.8)
@@ -165,24 +202,26 @@ def plot_flux_density(table, path: str, fit: dict | None = None, title: str | No
         lead = "posterior median" if fb.get("posterior") else "best fit"
         vals = {kk: (fb["posterior"][kk]["median"] if fb.get("posterior") and kk in fb["posterior"] else fb["best_fit"][kk])
                 for kk in ("log10_E0", "log10_n0", "p", "theta_c")}
-        ax.text(0.02, 0.03, f"{fb['model'].split(',')[0]} ({lead}): log E0 = {vals['log10_E0']:.2f}, log n0 = {vals['log10_n0']:.2f}, "
-                f"p = {vals['p']:.2f}, θc = {vals['theta_c']:.3f}", transform=ax.transAxes, fontsize=7)
+        if _st.name == "default":  # in a journal style the fit's numbers belong in the caption
+          ax.text(0.02, 0.03, f"{fb['model'].split(',')[0]} ({lead}): log E0 = {vals['log10_E0']:.2f}, log n0 = {vals['log10_n0']:.2f}, "
+                f"p = {vals['p']:.2f}, θc = {vals['theta_c']:.3f}", transform=ax.transAxes, fontsize=_fs(_st, "text", 7))
     xc = getattr(table, "meta", {}).get("xray_conversion")
     if xc and xc.get("rows"):
-        ax.text(0.98, 0.97, f"X-ray: Γ = {xc['photon_index']:g} assumed", transform=ax.transAxes, fontsize=7, ha="right", va="top")
+        ax.text(0.98, 0.97, f"X-ray: Γ = {xc['photon_index']:g} assumed", transform=ax.transAxes, fontsize=_fs(_st, "text", 7), ha="right", va="top")
     if title:
-        ax.set_title(title, fontsize=10)
-    ax.legend(fontsize=7, frameon=False, loc="lower left", bbox_to_anchor=(0, 0.06))
+        ax.set_title(title, fontsize=_fs(_st, "title", 10))
+    if _st.name == "default":
+        ax.legend(fontsize=_fs(_st, "legend", 7), frameon=False, loc="lower left", bbox_to_anchor=(0, 0.06))
+    else:
+        ax.legend(fontsize=_fs(_st, "legend", 7), frameon=False, loc="best", handlelength=1.2, labelspacing=0.3)
     fig.tight_layout()
-    from pathlib import Path
-    Path(path).expanduser().parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(Path(path).expanduser())
-    plt.close(fig)
+    _save(fig, path, _st)
     return path
 
 
+@_styled
 def plot_sed(table, path: str, times_days: list[float], fit: dict | None = None, window_dex: float = 0.15,
-             title: str | None = None) -> str:
+             title: str | None = None, _st: Style = None) -> str:
     """Spectra: flux density (mJy) against frequency (Hz), both log, at each of `times_days` — the afterglow fit's model
     from radio to X-ray, and the data taken within ±window_dex in log10 t of each time (not shifted in time)."""
     from .fluxdensity import points_mjy
@@ -193,7 +232,7 @@ def plot_sed(table, path: str, times_days: list[float], fit: dict | None = None,
     if not pts and model is None:
         raise ValueError("nothing to plot: no data with a known frequency and no model")
     colours = plt.get_cmap("viridis")
-    fig, ax = plt.subplots(figsize=(6.4, 4.6), dpi=150)
+    fig, ax = plt.subplots(figsize=_st.figsize(4.6 / 6.4 if _st.name == "default" else None), dpi=150)
     nus = np.logspace(8.5, 19.5, 300)
     shown = 0
     for i, td in enumerate(sorted(times_days)):
@@ -207,22 +246,19 @@ def plot_sed(table, path: str, times_days: list[float], fit: dict | None = None,
         if det:
             ax.errorbar([p["nu"] for p in det], [p["f"] for p in det],
                         yerr=[0 if p["f_err"] != p["f_err"] else p["f_err"] for p in det],
-                        fmt="o", ms=4, color=c, capsize=2, lw=1, label=None if model is not None else f"{td:g} d")
+                        fmt="o", ms=_ms(_st, 4), color=c, capsize=2 if _st.name == "default" else None, lw=1, label=None if model is not None else f"{td:g} d")
         if lim:
-            ax.plot([p["nu"] for p in lim], [p["f"] for p in lim], "v", mfc="none", color=c, ms=6)
+            ax.plot([p["nu"] for p in lim], [p["f"] for p in lim], "v", mfc="none", color=c, ms=_ms(_st, 6) * (1 if _st.name == "default" else 1.4))
         shown += len(near)
     ax.set_xscale("log"); ax.set_yscale("log")
     ax.set_xlabel("Frequency (Hz)"); ax.set_ylabel("Flux density (mJy)")
     fb = (fit or {}).get("fit") or {}
     dust = (f"host A_B = {fb['host_A_B']:.2f} (SMC)" if "host_A_B" in fb else "no host extinction") + ", no IGM absorption"
     ax.text(0.02, 0.03, f"data within ±{window_dex:g} dex of each time ({shown} points); model: {dust}",
-            transform=ax.transAxes, fontsize=7)
+            transform=ax.transAxes, fontsize=_fs(_st, "text", 7))
     if title:
-        ax.set_title(title, fontsize=10)
-    ax.legend(fontsize=7, frameon=False)
+        ax.set_title(title, fontsize=_fs(_st, "title", 10))
+    ax.legend(fontsize=_fs(_st, "legend", 7), frameon=False)
     fig.tight_layout()
-    from pathlib import Path
-    Path(path).expanduser().parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(Path(path).expanduser())
-    plt.close(fig)
+    _save(fig, path, _st)
     return path
