@@ -127,17 +127,9 @@ def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = Non
             best = r
     if best is None:
         return {"fit": None, "reason": "the model could not be evaluated from any start"}
-    chi2 = float(2 * best.cost); n = len(y); dof = n - len(free)
-    bestp = full(best.x)
-    out = {"model": f"afterglowpy {jet} jet, SimpleSpec", "z": z, "best_fit": {k: round(float(v), 4) for k, v in bestp.items()},
-           "free": free, "fixed": fixed, "chi2": round(chi2, 2), "dof": dof,
-           "reduced_chi2": round(chi2 / dof, 2) if dof > 0 else None, "n_points": n,
-           "bands": sorted({p[4] for p in pts}),
-           "physical": {"E0_erg": 10 ** bestp["log10_E0"], "n0_cm3": 10 ** bestp["log10_n0"],
-                        "eps_e": 10 ** bestp["log10_eps_e"], "eps_B": 10 ** bestp["log10_eps_B"]}}
-    at_bound = [k for k, v in zip(free, best.x) if min(v - BOUNDS[k][0], BOUNDS[k][1] - v) < 1e-3 * (BOUNDS[k][1] - BOUNDS[k][0])]
-    if at_bound:
-        out["at_bound"] = at_bound
+    best_from = "bounded least squares"
+    posterior_out = None
+    lsq_outside = []
     if posterior:
         import emcee
 
@@ -150,9 +142,38 @@ def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = Non
         sampler = emcee.EnsembleSampler(nw, ndim, logp)
         sampler.run_mcmc(p0, nsteps, progress=False)
         chain = sampler.get_chain(discard=nsteps // 3, thin=5, flat=True)
-        out["posterior"] = {k: dict(zip(("p16", "median", "p84"), (round(float(v), 4) for v in np.percentile(chain[:, i], [16, 50, 84]))))
-                            for i, k in enumerate(free)}
-        out["acceptance"] = round(float(np.mean(sampler.acceptance_fraction)), 3)
+        pct = {k: np.percentile(chain[:, i], [16, 50, 84]) for i, k in enumerate(free)}
+        posterior_out = {k: dict(zip(("p16", "median", "p84"), (round(float(v), 4) for v in pct[k]))) for k in free}
+        lsq_outside = [k for i, k in enumerate(free) if not pct[k][0] <= best.x[i] <= pct[k][2]]
+        # The sampler can find a better point than the least-squares starts did (a local minimum): use it.
+        lp = sampler.get_log_prob(flat=True); allx = sampler.get_chain(flat=True)
+        i_best = int(np.argmax(lp))
+        if -2 * lp[i_best] < 2 * best.cost - 1e-6:
+            try:
+                r = least_squares(resid, np.clip(allx[i_best], lo + 1e-9, hi - 1e-9), bounds=(lo, hi), x_scale="jac", max_nfev=400)
+                best = r if r.cost < -lp[i_best] else type("B", (), {"x": allx[i_best], "cost": -lp[i_best]})()
+            except Exception:  # noqa: BLE001
+                best = type("B", (), {"x": allx[i_best], "cost": -lp[i_best]})()
+            best_from = "the posterior's best sample, refined by least squares (the least-squares starts had stopped in a local minimum)"
+        posterior_acc = round(float(np.mean(sampler.acceptance_fraction)), 3)
+    chi2 = float(2 * best.cost); n = len(y); dof = n - len(free)
+    bestp = full(best.x)
+    out = {"model": f"afterglowpy {jet} jet, SimpleSpec", "z": z, "best_fit": {k: round(float(v), 4) for k, v in bestp.items()},
+           "best_fit_from": best_from, "free": free, "fixed": fixed, "chi2": round(chi2, 2), "dof": dof,
+           "reduced_chi2": round(chi2 / dof, 2) if dof > 0 else None, "n_points": n,
+           "bands": sorted({p[4] for p in pts}),
+           "physical": {"E0_erg": 10 ** bestp["log10_E0"], "n0_cm3": 10 ** bestp["log10_n0"],
+                        "eps_e": 10 ** bestp["log10_eps_e"], "eps_B": 10 ** bestp["log10_eps_B"]}}
+    at_bound = [k for k, v in zip(free, best.x) if min(v - BOUNDS[k][0], BOUNDS[k][1] - v) < 1e-3 * (BOUNDS[k][1] - BOUNDS[k][0])]
+    if at_bound:
+        out["at_bound"] = at_bound
+    if posterior_out:
+        out["posterior"] = posterior_out
+        out["acceptance"] = posterior_acc
+        if lsq_outside and best_from == "bounded least squares":
+            out["note"] = f"the least-squares best fit lies outside the posterior's 16–84 % range for {', '.join(lsq_outside)}: the likelihood may have several modes; quote the posterior"
+    if dof > 0 and chi2 / dof > 2:
+        out["fit_quality"] = f"χ²/dof = {chi2 / dof:.2f}: the model or the errors do not describe the data well (calibration offsets between telescopes, host extinction, or physics not in the model); posterior intervals are too narrow"
     out["seconds"] = round(time.time() - t0, 1)
 
     def predict(band, tt):

@@ -137,3 +137,30 @@ def test_host_offset_and_chance_coincidence():
     assert r["chance_coincidence"]["P_cc"] == pytest.approx(1 - math.exp(-math.pi * 2 * 1.04537e-3), rel=1e-3)
     east = host_offset(150.0 + 1 / 3600, 2.0, 150.0, 2.0)
     assert east["position_angle_deg"] == pytest.approx(90.0, abs=0.01)
+
+
+def test_tool_errors_reach_the_assistant_with_their_message():
+    # The MCP SDK hides any exception but ToolError behind "Error executing tool <name>" (seen in a blind test run).
+    import asyncio
+    from mcp.server.mcpserver.exceptions import ToolError
+    from starithm_toolkit.mcp_server import mcp
+    rows = [{"t": 1e3, "band": "r", "mag": 18.0, "mag_err": 0.05, "system": "AB", "source": "x"}]
+    with pytest.raises(ToolError, match="give ebv_sfd, or ra_deg and dec_deg"):
+        asyncio.run(mcp.call_tool("correct_extinction", {"data": rows}))
+
+
+def test_plot_into_a_folder_that_does_not_exist_yet(tmp_path):
+    from starithm_toolkit import plot_light_curve
+    t = load_photometry([{"t": tt, "band": "r", "mag": 18 + i, "mag_err": 0.05, "system": "AB", "source": "x"} for i, tt in enumerate([1e3, 1e4, 1e5])])
+    p = tmp_path / "new" / "deeper" / "lc.pdf"
+    plot_light_curve(t, str(p))
+    assert p.exists() and p.stat().st_size > 1000
+
+
+def test_common_column_names_and_ignored_columns():
+    # A blind run passed t_s / err: both were silently dropped before.
+    t = load_photometry([{"t_s": 1332.3, "band": "r", "mag": 17.16, "err": 0.032, "system": "AB", "telescope": "ZTF/P48",
+                          "circular": "GCN 45843", "seeing": 1.2}])
+    r = t[0]
+    assert (r["t"], r["mag_err"], r["source"]) == (1332.3, 0.032, "GCN 45843")
+    assert t.meta["ignored_columns"] == ["seeing"]

@@ -152,19 +152,44 @@ def _load(data: Any) -> Table:
     raise TypeError(f"cannot load photometry from {type(data).__name__}")
 
 
+# Other names people (and assistants) use for the same columns.
+ALIASES = {"t": ("t", "t_s", "t_since_t0_s", "time_since_trigger_s", "time_s", "dt", "t_since_t0"),
+           "mag_err": ("mag_err", "magerr", "err", "error", "mag_error", "e_mag", "sigma", "mag_unc", "dmag"),
+           "band": ("band", "filter", "filt"), "flux_err": ("flux_err", "flux_error", "e_flux", "fluxerr"),
+           "telescope": ("telescope", "instrument", "tel"), "source": ("source", "circular", "ref", "reference"),
+           "limit": ("limit", "upper_limit", "is_limit", "ul")}
+KNOWN = {a for names in ALIASES.values() for a in names} | {"mjd", "mag", "flux", "flux_unit", "system", "quote", "magnitude"}
+
+
+def _pick(g: dict, col: str):
+    for name in ALIASES[col]:
+        if g.get(name) not in (None, ""):
+            return g[name]
+    return None
+
+
 def _from_rows(rows: list[dict], default_source: str = "") -> Table:
     if rows and "quantity" in rows[0]:
         return _table(from_starithm_values(rows))
     out = []
+    ignored = set()
     for r in rows:
         g = {k.strip().lower(): v for k, v in r.items()}
+        ignored |= {k for k in g if k not in KNOWN}
+        g["t"], g["mag_err"], g["band"], g["flux_err"] = _pick(g, "t"), _pick(g, "mag_err"), _pick(g, "band"), _pick(g, "flux_err")
+        g["telescope"], g["source"], g["limit"] = _pick(g, "telescope"), _pick(g, "source"), _pick(g, "limit")
+        if g.get("mag") in (None, "") and g.get("magnitude") not in (None, ""):
+            g["mag"] = g["magnitude"]
         limit = str(g.get("limit", "")).strip().lower() in ("1", "true", "yes", "y", ">")
         out.append(_row(t=_num(g.get("t", g.get("t_since_t0_s"))) if g.get("t", g.get("t_since_t0_s")) not in (None, "") else None,
                         mjd=_num(g.get("mjd")) if g.get("mjd") not in (None, "") else None, band=g.get("band", g.get("filter")),
                         mag=g.get("mag"), mag_err=g.get("mag_err", g.get("magerr")), flux=g.get("flux"), flux_err=g.get("flux_err"),
                         flux_unit=g.get("flux_unit"), limit=limit, system=g.get("system"), telescope=g.get("telescope"),
                         source=g.get("source") or default_source, quote=g.get("quote")))
-    return _table(out)
+    t = _table(out)
+    if ignored:
+        t.meta["ignored_columns"] = sorted(ignored)
+    return t
 
 
 def _normalise_table(t: Table, source: str) -> Table:

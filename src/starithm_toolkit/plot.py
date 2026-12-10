@@ -60,7 +60,11 @@ def plot_light_curve(table, path: str, fit: dict | None = None, title: str | Non
     ax.set_xscale("log")
     ax.invert_yaxis()
     ax.set_xlabel("Time since T0 (days)")
-    ax.set_ylabel("Magnitude")
+    systems = {r["system"] for r in rows}
+    ylab = "AB magnitude" if systems == {"AB"} else "Magnitude (AB; Vega where marked)" if "Vega" in systems else "Magnitude"
+    if "extinction" in getattr(table, "meta", {}):
+        ylab += ", Galactic extinction corrected"
+    ax.set_ylabel(ylab)
     if fit and fit.get("fit"):
         f = fit["fit"]
         if "best_fit" in f:  # afterglow model (afterglow.fit_afterglow)
@@ -76,6 +80,8 @@ def plot_light_curve(table, path: str, fit: dict | None = None, title: str | Non
         ax.set_title(title, fontsize=10)
     ax.legend(fontsize=7, frameon=False)
     fig.tight_layout()
-    fig.savefig(path)
+    from pathlib import Path
+    Path(path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(Path(path).expanduser())
     plt.close(fig)
     return path
