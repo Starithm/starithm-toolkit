@@ -8,6 +8,14 @@ authors:
 version: "0.2.1"
 date-released: "2026-12-10"
 license: BSD-3-Clause
+doi: "10.5281/zenodo.25035040"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25035040"
+    description: "All versions (Zenodo concept DOI)"
+  - type: doi
+    value: "10.5281/zenodo.25035041"
+    description: "v0.2.1"
 repository-code: "https://github.com/Starithm/starithm-toolkit"
 url: "https://github.com/Starithm/starithm-toolkit"
 keywords:

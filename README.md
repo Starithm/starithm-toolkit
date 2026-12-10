@@ -2,6 +2,8 @@
 
 <!-- mcp-name: ai.starithm/toolkit -->
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25035040.svg)](https://doi.org/10.5281/zenodo.25035040)
+
 Open-source analysis tools for transient light curves, with a **local MCP server** so an AI assistant can use them.
 Runs on your machine. No sign-in, and nothing is sent to Starithm.
 
@@ -82,7 +84,8 @@ plot_light_curve(t, "afterglow.png", fit=a)
 
 Cite the toolkit with the metadata in [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button gives BibTeX
 and APA), and the packages each tool builds on: [CREDITS.md](CREDITS.md) lists them with their papers (afterglowpy,
-sncosmo, emcee, astropy, …). A DOI from Zenodo is added from the next release on.
+sncosmo, emcee, astropy, …). DOI for all versions: [10.5281/zenodo.25035040](https://doi.org/10.5281/zenodo.25035040) (v0.2.1: 10.5281/zenodo.25035041);
+Zenodo gives each release its own DOI.
 
 ## Contributing
 
