@@ -78,6 +78,12 @@ plot_light_curve(t, "afterglow.png", fit=a)
 - **Times:** all times are seconds after the event's T0. To compare with a decay index quoted in a circular, fit the
   same time window (`t_min_s` / `t_max_s`). Circulars usually quote one telescope over a short stretch.
 
+## How to cite
+
+Cite the toolkit with the metadata in [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button gives BibTeX
+and APA), and the packages each tool builds on: [CREDITS.md](CREDITS.md) lists them with their papers (afterglowpy,
+sncosmo, emcee, astropy, …). A DOI from Zenodo is added from the next release on.
+
 ## Contributing
 
 Contributions are welcome, especially analysis tools you use in your own papers: other afterglow codes, kilonova
