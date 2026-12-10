@@ -80,7 +80,15 @@ def from_starithm_values(rows: Iterable[dict]) -> list[dict]:
         if q == "magnitude":
             out.append(_row(mag=v.get("value"), mag_err=err, system=_system(v.get("unit")), **common))
         else:
-            out.append(_row(flux=v.get("value"), flux_err=err, flux_unit=v.get("unit"), **common))
+            # Prefer Starithm's normalised value: a circular's "(1.63 ± 0.32)e-12 erg cm^-2 s^-1" is stored as 1.63 with
+            # the unit "1e-12 erg cm^-2 s^-1"; normalised it is 1.63e-12 in erg/cm2/s. The error scales with it.
+            val, unit = v.get("value"), v.get("unit")
+            n = v.get("normalised") or {}
+            if n.get("value") is not None and n.get("unit") and val not in (None, 0):
+                scale = float(n["value"]) / float(val)
+                val, unit = n["value"], n["unit"]
+                err = None if err is None else float(err) * scale
+            out.append(_row(flux=val, flux_err=err, flux_unit=unit, **common))
     return out
 
 

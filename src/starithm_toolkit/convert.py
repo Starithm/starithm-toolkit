@@ -6,6 +6,7 @@ Vega → AB offsets (m_AB − m_Vega) for Johnson–Cousins and 2MASS bands: Bla
 from __future__ import annotations
 
 import math
+import re
 
 AB_ZERO_JY = 3631.0
 
@@ -69,6 +70,8 @@ PIVOT_A = {"u": 3557, "g": 4702, "r": 6175, "i": 7491, "z": 8946, "y": 9633,
            "J": 12350, "H": 16620, "Ks": 21590, "K": 21900}
 UVOT_A = {"uvw2": 1928, "uvm2": 2246, "uvw1": 2600, "u": 3465, "b": 4392, "v": 5468, "white": 3471}
 C_A_PER_S = 2.99792458e18
+KEV_HZ = 2.417989242e17          # 1 keV / h, in Hz
+H_KEV_S = 4.135667696e-18         # h in keV s (keV per Hz)
 
 
 def band_frequency(band: str) -> float | None:
@@ -76,6 +79,11 @@ def band_frequency(band: str) -> float | None:
     None when unknown (X-ray bands carry integrated fluxes, not flux densities)."""
     b = (band or "").strip()
     low = b.lower().replace(" ", "")
+    # A single X-ray energy ("5 keV", "1keV"): ν = E / h. A band ("0.3-10 keV") has no one frequency: see
+    # xray_flux_density to turn its integrated flux into a flux density at one energy.
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)kev", low)
+    if m:
+        return float(m.group(1)) * KEV_HZ
     for unit, scale in (("ghz", 1e9), ("mhz", 1e6)):
         if low.endswith(unit):
             try:
@@ -118,3 +126,27 @@ def flux_to_mjy(value: float, unit: str) -> float | None:
     u = (unit or "").strip().replace("μ", "u").replace("µ", "u").lower()
     scale = {"mjy": 1.0, "ujy": 1e-3, "jy": 1e3}.get(u)
     return None if scale is None or value is None or value != value else value * scale
+
+
+def xray_flux_density(flux: float, e_lo_kev: float, e_hi_kev: float, photon_index: float, at_kev: float) -> float:
+    """An integrated X-ray energy flux (erg cm⁻² s⁻¹ over e_lo–e_hi keV) as a flux density in mJy at one energy, for a
+    power-law spectrum with photon index Γ: N(E) ∝ E^−Γ, so F_E ∝ E^−β with β = Γ − 1, and
+    F_E(E0) = F · E0^−β / ∫ E^−β dE  (erg cm⁻² s⁻¹ keV⁻¹);  F_ν = F_E · h  (h in keV s), 1 mJy = 10⁻²⁶ erg cm⁻² s⁻¹ Hz⁻¹.
+    The photon index is an assumption the result depends on: state where it came from (e.g. the XRT spectrum)."""
+    if not (flux == flux) or flux is None:
+        return float("nan")
+    if not (0 < e_lo_kev < e_hi_kev) or not at_kev > 0:
+        raise ValueError("need 0 < e_lo_kev < e_hi_kev and at_kev > 0")
+    beta = photon_index - 1.0
+    if abs(1.0 - beta) < 1e-9:
+        integral = math.log(e_hi_kev / e_lo_kev)
+    else:
+        integral = (e_hi_kev ** (1.0 - beta) - e_lo_kev ** (1.0 - beta)) / (1.0 - beta)
+    f_e = flux * at_kev ** (-beta) / integral
+    return f_e * H_KEV_S / 1e-26
+
+
+def xray_band_kev(band: str) -> tuple[float, float] | None:
+    """The energy range of an X-ray band written like "0.3-10 keV" / "0.3–10keV", else None."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*kev\s*", (band or "").lower())
+    return (float(m.group(1)), float(m.group(2))) if m else None

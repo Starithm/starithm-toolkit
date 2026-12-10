@@ -43,14 +43,17 @@ The assistant passes the Starithm MCP's rows to this toolkit's tools.
 | `convert` | Converts AB magnitudes to and from mJy, and Vega to and from AB (Blanton & Roweis 2007 offsets). |
 | `correct_extinction` | Corrects for Milky Way dust: m − A_band, where A_band = R_band × E(B−V)_SFD (Schlafly & Finkbeiner 2011, R_V = 3.1). E(B−V) is given, or looked up once from IRSA DUST. |
 | `fit_decay` | Fits F ∝ t^−α, or a broken power law, with **emcee** posteriors. Returns medians with 16th / 84th percentiles, χ², the points used with their sources, and any upper limits the fit conflicts with. |
-| `fit_afterglow` | Fits a physical forward-shock model with **afterglowpy** (Ryan et al. 2020): E0, θ_c, n0, p, ε_e, ε_B, θ_obs, top-hat or Gaussian jet, optical to radio. Best fit in seconds; emcee posteriors on request (top-hat, ~1 min). *Extra: `[afterglow]`.* |
+| `fit_afterglow` | Fits a physical forward-shock model with **afterglowpy** (Ryan et al. 2020): E0, θ_c, n0, p, ε_e, ε_B, θ_obs, top-hat or Gaussian jet. Fits optical, X-ray (as flux density) and radio together, which is what separates E0, n0, ε_e and ε_B; `bin_dex` merges a dense X-ray light curve in log time, `t_min_s` / `t_max_s` leave out early flares, `host_extinction` adds host-galaxy dust (SMC, Pei 1992). Best fit in seconds; emcee posteriors on request (top-hat, ~1 min). *Extra: `[afterglow]`.* |
 | `rest_frame` | Absolute magnitudes, rest-frame times and L_ν for a power-law spectrum (K = −2.5 (1 − β) log10(1 + z), Hogg et al. 2002). |
 | `k_correction` | Template k-corrections for supernovae and other spectral templates with **sncosmo** (Hsiao, SALT2, Nugent…). *Extra: `[sn]`; sncosmo downloads a template once and caches it.* |
 | `distance` | Luminosity and angular-diameter distance, distance modulus, kpc per arcsec (Planck18). |
 | `host_offset` | Offset from a candidate host: arcsec, position angle, kpc, host-normalised, and the chance-coincidence probability P_cc (Berger 2010). |
 | `index_fits` / `find_fits` | Indexes the headers of your FITS images (read-only, headers only), then finds frames covering a position (WCS footprint), in a time range, filter or object. |
 | `save_table` / `list_workspace` | Keeps tables in a local workspace (`$STARITHM_WORKSPACE`, default `~/starithm-workspace`) with a note and their sources, to use later by name. Plots go to its `plots/` folder. |
-| `plot_light_curve` | Plots magnitude against log time after T0, with limits as open triangles and a decay or afterglow fit. Colours by filter family. Writes a PNG or PDF. |
+| `plot_light_curve` | Plots a light curve with a fit. `y="magnitude"`: magnitude against log time, limits as open triangles, a decay or afterglow fit, colours by filter family. `y="flux_density"`: mJy against days on log-log axes, every band from radio to X-ray spread apart with the factors in the legend (×2, /4, as afterglow papers do), and the afterglow model drawn at every band's frequency. Writes a PNG or PDF. |
+| `plot_sed` | Spectra: flux density against frequency at chosen times, the afterglow model from radio to X-ray with the data taken near each time. Shows where the synchrotron breaks sit. |
+| `plot_styles` | Journal figure formats the plot tools take as `style=`: MNRAS, A&A, AAS, Nature (single or double column), or your own `\the\columnwidth`. Sets width, serif / sans-serif font at 7–8 pt, inward ticks on all sides, a colour-blind-safe palette and 300 dpi; save as .pdf for vector output. |
+| `xray_to_flux_density` | Turns integrated X-ray fluxes (e.g. Swift-XRT 0.3–10 keV, erg cm⁻² s⁻¹) into flux densities in mJy at one energy, for a power-law spectrum of photon index Γ that you give (and say where it came from). |
 
 ### In Python
 
@@ -73,9 +76,18 @@ plot_light_curve(t, "afterglow.png", fit=a)
 - **Fits:** each band has its own normalisation and all bands share α. A break is kept only when BIC, with χ²
   scaled by χ²/dof, prefers it by more than 6. Upper limits are not fitted; each one is checked against the fit.
   Details are in the `starithm_toolkit.fit` docstring.
-- **Afterglow models:** afterglowpy's forward shock with `SimpleSpec` (no synchrotron self-absorption, reverse shock,
-  energy injection or host extinction). θ_obs = 0 and ε_e = 0.1 are fixed by default (`fixed={}` frees them).
-  Optical data alone constrain combinations of E0, n0, ε_e and ε_B, not each one.
+- **Afterglow models:** afterglowpy's forward shock with `SimpleSpec` (no synchrotron self-absorption, reverse shock
+  or energy injection). θ_obs = 0 and ε_e = 0.1 are fixed by default (`fixed={}` frees them). Optical data alone
+  constrain combinations of E0, n0, ε_e and ε_B, not each one; adding X-ray and radio separates them. Host dust is
+  optional: a free A_B in the host frame with the SMC law of Pei (1992). The Lyman-α forest is not modelled: at high
+  redshift, leave out bands blueward of Lyman-α.
+- **Flux densities:** magnitudes as AB F_ν at the band's pivot frequency; integrated X-ray fluxes as F_ν at one energy
+  for a power-law spectrum, F_ν(E0) = F · E0^−β / ∫E^−β dE · h with β = Γ − 1. The photon index is an assumption:
+  every converted table records it and where it came from. In a joint fit, `bin_dex` bins dense bands in log time
+  and keeps each bin's error floor.
+- **Figure styles:** MNRAS widths from `mnras.cls` (244 pt column, 508 pt text). A&A (88 / 170 mm), AAS (88 / 185 mm)
+  and Nature (89 / 183 mm) from their authors' guidance; for an exact fit pass `{"width_pt": <\the\columnwidth>}`.
+  Colours: Okabe & Ito (2008). Files carry "starithm-toolkit <version>" in their metadata, never on the figure.
 - **Rest frame and distances:** Planck18 (astropy), the same as the Starithm MCP.
 - **Times:** all times are seconds after the event's T0. To compare with a decay index quoted in a circular, fit the
   same time window (`t_min_s` / `t_max_s`). Circulars usually quote one telescope over a short stretch.
