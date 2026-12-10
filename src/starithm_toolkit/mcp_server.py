@@ -20,7 +20,8 @@ from .dust import correct, irsa_ebv
 from .fit import fit_decay
 from .host import host_offset as _host_offset
 from .photometry import load_photometry, to_rows
-from .plot import plot_light_curve
+from .plot import plot_flux_density, plot_light_curve, plot_sed
+from .fluxdensity import xray_to_flux_density
 from .restframe import distance, k_correction_template, rest_frame as _rest_frame
 from .workspace import list_workspace, save_table, workspace_dir
 
@@ -29,7 +30,9 @@ mcp = MCPServer(name="starithm-toolkit", version=__version__, website_url="https
     "name of a table saved in the workspace, the JSON a Starithm MCP tool returned (get_event_values or "
     "get_light_curve), or a list of rows. Every point keeps its source (e.g. the GCN Circular), so results can be "
     "cited. get_light_curve's optical points carry only an MJD: pass t0_mjd (the event's T0) so the fits can use them. "
-    "Typical order: load_photometry → correct_extinction → fit_decay or fit_afterglow → plot_light_curve; "
+    "Typical order: load_photometry → correct_extinction → fit_decay or fit_afterglow → plot_light_curve; for "
+    "multi-wavelength afterglows, plot_light_curve(y=\"flux_density\") and plot_sed show radio to X-ray together "
+    "(X-ray fluxes need a photon index); "
     "save_table keeps a table for later. Nothing is sent to Starithm."))
 
 
@@ -55,7 +58,24 @@ def _load(data: Any, t0_mjd: float | None = None):
 
 def _strip(r: dict) -> dict:
     r.pop("_predict", None)
+    r.pop("_model", None)
     return r
+
+
+def _prep(data: Any, t0_mjd: float | None, ebv_sfd: float | None, photon_index: float | None, at_kev: float,
+          photon_index_source: str):
+    t = _load(data, t0_mjd)
+    if ebv_sfd is not None:
+        t = correct(t, ebv_sfd)
+    if photon_index is not None:
+        t = xray_to_flux_density(t, photon_index, at_kev, photon_index_source)
+    return t
+
+
+def _plot_path(title: str | None, default: str) -> str:
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", title or default).strip("-") or default
+    d = workspace_dir() / "plots"; d.mkdir(exist_ok=True)
+    return str(d / f"{stem}-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.png")
 
 
 @_tool(name="load_photometry")
@@ -118,20 +138,30 @@ def fit_decay_tool(data: Any, model: str = "auto", band: str | None = None, t_mi
 
 @_tool()
 def fit_afterglow(data: Any, z: float, jet: str = "tophat", fixed: dict | None = None, posterior: bool = False,
-                  t0_mjd: float | None = None, ebv_sfd: float | None = None) -> dict:
+                  t0_mjd: float | None = None, ebv_sfd: float | None = None, photon_index: float | None = None,
+                  at_kev: float = 1.0, photon_index_source: str = "", bin_dex: float | None = None,
+                  t_min_s: float | None = None, t_max_s: float | None = None, host_extinction: bool = False) -> dict:
     """Fit a physical forward-shock afterglow model (afterglowpy, Ryan et al. 2020): E0, θ_c, n0, p, ε_e, ε_B, θ_obs.
     Needs the redshift z: if unknown, ask the user (or use the Starithm MCP's event values); do not guess one.
     Pass ebv_sfd to correct Milky Way extinction first. jet: "tophat" (fast) or "gaussian" (≈15× slower; best fit
     only). fixed: parameters held fixed, default {"theta_obs": 0, "log10_eps_e": -1}; pass {} to free all.
     posterior=True runs emcee (top-hat ≈ 1–2 min) for intervals. Optical-only data leave E0, n0, ε_e, ε_B degenerate:
-    say so when reporting. Needs: pip install 'starithm-toolkit[afterglow]'."""
+    say so when reporting. Fitting X-ray and radio together with optical is what separates them: radio flux densities
+    ("6 GHz", mJy) are used as they are; an integrated X-ray flux ("0.3-10 keV", erg/cm2/s, e.g. get_light_curve's
+    Swift-XRT series) needs photon_index (Γ of the X-ray spectrum: give where it came from in photon_index_source,
+    ask the user if unknown) to become a flux density at at_kev. bin_dex=0.1 merges a dense band (XRT) in log time so
+    it does not outweigh the rest. t_min_s / t_max_s fit one window: leave out early X-ray flares and the steep decay
+    (often before ~10^3.5 s), which are not forward-shock emission. host_extinction=True fits host-galaxy dust (SMC,
+    A_B in the host frame) as well: use it when optical sits below what X-ray implies. Needs: pip install 'starithm-toolkit[afterglow]'."""
     from .afterglow import fit_afterglow as _fit
-    t = _load(data, t0_mjd)
-    if ebv_sfd is not None:
-        t = correct(t, ebv_sfd)
+    t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source)
     if jet == "gaussian" and posterior:
         raise ValueError("posterior sampling is only offered for the top-hat jet (the Gaussian jet is ≈15× slower)")
-    return _strip(_fit(t, z, jet=jet, fixed=fixed, posterior=posterior))
+    out = _strip(_fit(t, z, jet=jet, fixed=fixed, posterior=posterior, bin_dex=bin_dex, t_min_s=t_min_s, t_max_s=t_max_s,
+                    host_extinction=host_extinction))
+    if "xray_conversion" in t.meta:
+        out["xray_conversion"] = t.meta["xray_conversion"]
+    return out
 
 
 @_tool()
@@ -174,25 +204,70 @@ def host_offset(ra_deg: float, dec_deg: float, host_ra_deg: float, host_dec_deg:
 
 @_tool(name="plot_light_curve")
 def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay", title: str | None = None,
-                          t0_mjd: float | None = None, z: float | None = None) -> dict:
-    """Plot magnitude against time after T0 (log), limits as open triangles, with a fit: fit = "decay" (power law,
-    default), "afterglow" (afterglowpy best fit; needs z) or "none". Writes a PNG or PDF (default: the workspace's
-    plots/ folder) and returns its path."""
-    t = _load(data, t0_mjd)
+                          t0_mjd: float | None = None, z: float | None = None, y: str = "magnitude",
+                          ebv_sfd: float | None = None, photon_index: float | None = None, at_kev: float = 1.0,
+                          photon_index_source: str = "", scale: Any = "auto", posterior: bool = False,
+                          fixed: dict | None = None, bin_dex: float | None = None, t_min_s: float | None = None,
+                          t_max_s: float | None = None, host_extinction: bool = False) -> dict:
+    """Plot a light curve with a fit. y = "magnitude" (default: magnitude against log time) or "flux_density" (mJy
+    against days, both log, every band radio to X-ray, the way afterglow papers show them; bands spread apart by
+    scale="auto" with the factors in the legend, None, or {band: factor}). fit = "decay" (power law; magnitude only),
+    "afterglow" (afterglowpy; needs z; with y="flux_density" the model is drawn at every band's frequency, so bands
+    it was not fitted to show a prediction) or "none". X-ray as flux density needs photon_index (see fit_afterglow).
+    posterior / fixed / bin_dex / t_min_s / t_max_s / host_extinction go to the afterglow fit (all data are still plotted). Writes a PNG or PDF (default: the workspace's plots/ folder)
+    and returns its path."""
+    t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source)
     f = None
     if fit == "decay":
+        if y == "flux_density":
+            raise ValueError('fit="decay" is drawn on magnitudes; use fit="afterglow" or "none" with y="flux_density"')
         f = fit_decay(t)
     elif fit == "afterglow":
         if z is None:
-            raise ValueError("an afterglow fit needs z")
+            raise ValueError("an afterglow fit needs z: ask the user or take it from the event's values")
         from .afterglow import fit_afterglow as _fit
-        f = _fit(t, z)
-    if path is None:
-        stem = re.sub(r"[^A-Za-z0-9._-]+", "-", title or "light-curve").strip("-") or "light-curve"
-        d = workspace_dir() / "plots"; d.mkdir(exist_ok=True)
-        path = str(d / f"{stem}-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.png")
-    plot_light_curve(t, path, fit=f, title=title)
+        f = _fit(t, z, fixed=fixed, posterior=posterior, bin_dex=bin_dex, t_min_s=t_min_s, t_max_s=t_max_s,
+                 host_extinction=host_extinction)
+    path = path or _plot_path(title, "light-curve")
+    if y == "flux_density":
+        plot_flux_density(t, path, fit=f, title=title, scale=scale)
+    elif y == "magnitude":
+        plot_light_curve(t, path, fit=f, title=title)
+    else:
+        raise ValueError('y is "magnitude" or "flux_density"')
+    return {"path": path, **({"fit": _strip(dict(f))} if f else {}),
+            **({"xray_conversion": t.meta["xray_conversion"]} if "xray_conversion" in t.meta else {})}
+
+
+@_tool(name="plot_sed")
+def plot_sed_tool(data: Any, times_days: list[float], z: float | None = None, path: str | None = None,
+                  title: str | None = None, t0_mjd: float | None = None, ebv_sfd: float | None = None,
+                  photon_index: float | None = None, at_kev: float = 1.0, photon_index_source: str = "",
+                  window_dex: float = 0.15, posterior: bool = False, fixed: dict | None = None,
+                  bin_dex: float | None = None, t_min_s: float | None = None, t_max_s: float | None = None,
+                  host_extinction: bool = False) -> dict:
+    """Spectra (flux density against frequency, both log) at the given times after T0 in days: the afterglowpy
+    model from radio to X-ray (fitted to the data when z is given) and the data within ±window_dex in log time of each
+    epoch. Shows where the synchrotron breaks sit and which bands constrain them. Writes a PNG or PDF."""
+    t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source)
+    f = None
+    if z is not None:
+        from .afterglow import fit_afterglow as _fit
+        f = _fit(t, z, fixed=fixed, posterior=posterior, bin_dex=bin_dex, t_min_s=t_min_s, t_max_s=t_max_s,
+                 host_extinction=host_extinction)
+    path = path or _plot_path(title, "spectrum")
+    plot_sed(t, path, times_days, fit=f, window_dex=window_dex, title=title)
     return {"path": path, **({"fit": _strip(dict(f))} if f else {})}
+
+
+@_tool(name="xray_to_flux_density")
+def xray_to_flux_density_tool(data: Any, photon_index: float, at_kev: float = 1.0, photon_index_source: str = "",
+                              t0_mjd: float | None = None) -> dict:
+    """Turn integrated X-ray fluxes ("0.3-10 keV", erg/cm2/s, e.g. Swift-XRT) into flux densities in mJy at at_kev, for
+    a power-law spectrum of photon index Γ (N(E) ∝ E^-Γ). Γ is an assumption the result depends on: take it from the
+    X-ray spectrum (a circular or the XRT team's fit) and pass where it came from. Returns the rows."""
+    t = xray_to_flux_density(_load(data, t0_mjd), photon_index, at_kev, photon_index_source)
+    return {"rows": to_rows(t), "xray_conversion": t.meta["xray_conversion"]}
 
 
 @_tool(name="save_table")

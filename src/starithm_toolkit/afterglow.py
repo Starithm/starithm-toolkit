@@ -7,11 +7,18 @@ log10_n0 (ISM density, cm^-3), p (electron index), log10_eps_e, log10_eps_B (ene
 angle). xi_N = 1; a Gaussian jet's wings extend to 4 θ_c; d_L from z (Planck18).
 
 The fit uses detections with a known band frequency: AB (or Vega, converted) magnitudes at the band's pivot
-wavelength and flux densities in mJy / µJy / Jy (radio bands written like "6 GHz"). It minimises
+wavelength and flux densities in mJy / µJy / Jy, radio bands written like "6 GHz" and X-ray like "1 keV" (turn an
+integrated "0.3-10 keV" flux into one with fluxdensity.xray_to_flux_density first). Optical, X-ray and radio fitted
+together are what separate E0, n0, ε_e and ε_B; bin_dex merges dense bands (a Swift-XRT light curve) in log time so they
+do not outweigh a handful of optical or radio points. It minimises
 χ² = Σ [(log10 F_model − log10 F_obs) / σ_log]², σ_log = 0.4 √(σ_m² + floor²), with bounded least squares from
 several starts (seconds); posterior=True adds emcee with flat priors inside the bounds (top-hat ≈ 1–2 min).
 
-Not modelled: host-galaxy extinction, reverse shock, energy injection, synchrotron self-absorption (SimpleSpec: radio
+Host-galaxy dust (host_extinction=True): a free A_B in the host's rest frame with the SMC law of Pei (1992),
+A_λ = A_B · ξ(λ/(1+z)), applied to UV / optical / IR points only (X-ray absorption and the Lyman-α forest are not
+modelled: leave bands blueward of Lyman-α out at high z).
+
+Not modelled: reverse shock, energy injection, synchrotron self-absorption (SimpleSpec: radio
 below ν_a will be wrong), inverse Compton. Optical-only data constrain combinations of E0, n0, ε_e and ε_B, not each
 one: expect wide, correlated intervals.
 """
@@ -30,6 +37,26 @@ BOUNDS = {"log10_E0": (48.0, 56.0), "theta_c": (0.01, 0.5), "log10_n0": (-6.0, 2
           "log10_eps_e": (-5.0, 0.0), "log10_eps_B": (-6.0, 0.0), "theta_obs": (0.0, 0.8)}
 START = {"log10_E0": 52.0, "theta_c": 0.1, "log10_n0": -1.0, "p": 2.2, "log10_eps_e": -1.0, "log10_eps_B": -3.0, "theta_obs": 0.0}
 DEFAULT_FIXED = {"theta_obs": 0.0, "log10_eps_e": -1.0}
+HOST_BOUNDS, HOST_START = (0.0, 3.0), 0.2
+
+# Pei (1992, ApJ 395, 130) SMC extinction: ξ(λ) = A_λ / A_B = Σ a_i / [(λ/λ_i)^n_i + (λ_i/λ)^n_i + b_i], λ in µm.
+_PEI_SMC = [(185, 0.042, 90, 2), (27, 0.08, 5.50, 4), (0.005, 0.22, -1.95, 2), (0.010, 9.7, -1.95, 2),
+            (0.012, 18, -1.80, 2), (0.030, 25, 0.0, 2)]
+
+
+def smc_xi(lam_um):
+    lam = np.asarray(lam_um, dtype=float)
+    return sum(a / ((lam / l) ** n + (l / lam) ** n + b) for a, l, b, n in _PEI_SMC)
+
+
+def host_factor(nu_hz, z: float, a_b: float) -> np.ndarray:
+    """Transmission 10^(−0.4 A_λ) of host dust (SMC, A_B in the host frame) at observed frequencies; 1 outside the
+    rest-frame UV-to-IR range (0.09–10 µm), so X-ray and radio are untouched."""
+    nu = np.asarray(nu_hz, dtype=float)
+    lam_rest = 2.99792458e14 / nu / (1 + z)  # µm
+    inside = (lam_rest > 0.0912) & (lam_rest < 10)
+    xi = np.where(inside, smc_xi(np.clip(lam_rest, 0.0912, 10)), 0.0)
+    return 10 ** (-0.4 * a_b * xi)
 
 
 def _grb():
@@ -86,10 +113,16 @@ def _points(table, floor: float):
 
 
 def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = None, posterior: bool = False,
-                  nwalkers: int = 32, nsteps: int = 1000, starts: int = 6, floor: float = 0.05, seed: int = 1) -> dict:
+                  nwalkers: int = 32, nsteps: int = 1000, starts: int = 6, floor: float = 0.05, seed: int = 1,
+                  bin_dex: float | None = None, bin_min_points: int = 10, t_min_s: float | None = None,
+                  t_max_s: float | None = None, host_extinction: bool = False) -> dict:
     """Fit an afterglowpy model. fixed: parameters held fixed (default theta_obs = 0 and log10_eps_e = −1; pass
     fixed={} to free everything). Returns the best fit, χ², points used with their sources, limits the model breaks,
-    and with posterior=True emcee medians with 16th / 84th percentiles."""
+    and with posterior=True emcee medians with 16th / 84th percentiles. bin_dex (e.g. 0.1): bands with at least
+    bin_min_points detections are merged into bins that wide in log10 t before fitting, and each bin keeps the error
+    floor (binning N points would otherwise shrink its error by √N). t_min_s / t_max_s: fit only this window (leave out
+    early flares and the steep decay, which are not forward-shock emission). host_extinction=True adds a free host A_B
+    (SMC, Pei 1992), reported as host_A_B."""
     from scipy.optimize import least_squares
 
     fixed = dict(DEFAULT_FIXED if fixed is None else fixed)
@@ -98,25 +131,47 @@ def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = Non
             raise ValueError(f"unknown parameter {k!r} (known: {', '.join(PARAMS)})")
     free = [k for k in PARAMS if k not in fixed]
     pts, lims, skipped = _points(table, floor)
+    if t_min_s is not None or t_max_s is not None:
+        inside = lambda p_: (t_min_s is None or p_[0] >= t_min_s) and (t_max_s is None or p_[0] <= t_max_s)  # noqa: E731
+        pts, lims = [p_ for p_ in pts if inside(p_)], [p_ for p_ in lims if inside(p_)]
+    binned = {}
+    if bin_dex:
+        from .fluxdensity import bin_log_time
+        by_band: dict = {}
+        for p_ in pts:
+            by_band.setdefault(p_[4], []).append(p_)
+        pts = []
+        for b, ps in by_band.items():
+            if len(ps) >= bin_min_points:
+                merged = [(q[0], q[1], q[2], math.hypot(q[3], 0.4 * floor), q[4], q[5]) for q in bin_log_time(ps, bin_dex)]
+                binned[b] = {"points": len(ps), "bins": len(merged)}
+                pts += merged
+            else:
+                pts += ps
     if len(pts) < len(free) + 1:
         return {"fit": None, "reason": f"{len(pts)} usable detections for {len(free)} free parameters", "skipped_bands": sorted(skipped)}
     t = np.array([p[0] for p in pts]); nu = np.array([p[1] for p in pts])
     y = np.log10([p[2] for p in pts]); s = np.array([p[3] for p in pts])
-    lo = np.array([BOUNDS[k][0] for k in free]); hi = np.array([BOUNDS[k][1] for k in free])
+    names = free + (["host_A_B"] if host_extinction else [])
+    lo = np.array([BOUNDS[k][0] for k in free] + ([HOST_BOUNDS[0]] if host_extinction else []))
+    hi = np.array([BOUNDS[k][1] for k in free] + ([HOST_BOUNDS[1]] if host_extinction else []))
 
     def full(x):
-        return {**fixed, **dict(zip(free, x))}
+        return {**fixed, **dict(zip(free, x[:len(free)]))}
+
+    def a_b(x):
+        return float(x[len(free)]) if host_extinction else 0.0
 
     def resid(x):
-        f = model_flux_mjy(full(x), z, t, nu, jet)
+        f = model_flux_mjy(full(x), z, t, nu, jet) * host_factor(nu, z, a_b(x))
         with np.errstate(divide="ignore"):
             r = (np.log10(np.clip(f, 1e-300, None)) - y) / s
         return np.where(np.isfinite(r), r, 1e3)
 
     t0 = time.time()
     rng = np.random.default_rng(seed)
-    x_start = np.clip([START[k] for k in free], lo + 1e-6, hi - 1e-6)
-    tries = [x_start] + [lo + (hi - lo) * rng.uniform(0.15, 0.85, len(free)) for _ in range(max(0, starts - 1))]
+    x_start = np.clip([START[k] for k in free] + ([HOST_START] if host_extinction else []), lo + 1e-6, hi - 1e-6)
+    tries = [x_start] + [lo + (hi - lo) * rng.uniform(0.15, 0.85, len(names)) for _ in range(max(0, starts - 1))]
     best = None
     for x0 in tries:
         try:
@@ -137,14 +192,14 @@ def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = Non
             if np.any(x <= lo) or np.any(x >= hi):
                 return -np.inf
             return -0.5 * float(np.sum(resid(x) ** 2))
-        ndim = len(free); nw = max(nwalkers, 2 * ndim + 2)
+        ndim = len(names); nw = max(nwalkers, 2 * ndim + 2)
         p0 = np.clip(best.x + 1e-3 * (hi - lo) * rng.standard_normal((nw, ndim)), lo + 1e-6, hi - 1e-6)
         sampler = emcee.EnsembleSampler(nw, ndim, logp)
         sampler.run_mcmc(p0, nsteps, progress=False)
         chain = sampler.get_chain(discard=nsteps // 3, thin=5, flat=True)
-        pct = {k: np.percentile(chain[:, i], [16, 50, 84]) for i, k in enumerate(free)}
-        posterior_out = {k: dict(zip(("p16", "median", "p84"), (round(float(v), 4) for v in pct[k]))) for k in free}
-        lsq_outside = [k for i, k in enumerate(free) if not pct[k][0] <= best.x[i] <= pct[k][2]]
+        pct = {k: np.percentile(chain[:, i], [16, 50, 84]) for i, k in enumerate(names)}
+        posterior_out = {k: dict(zip(("p16", "median", "p84"), (round(float(v), 4) for v in pct[k]))) for k in names}
+        lsq_outside = [k for i, k in enumerate(names) if not pct[k][0] <= best.x[i] <= pct[k][2]]
         # The sampler can find a better point than the least-squares starts did (a local minimum): use it.
         lp = sampler.get_log_prob(flat=True); allx = sampler.get_chain(flat=True)
         i_best = int(np.argmax(lp))
@@ -156,15 +211,19 @@ def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = Non
                 best = type("B", (), {"x": allx[i_best], "cost": -lp[i_best]})()
             best_from = "the posterior's best sample, refined by least squares (the least-squares starts had stopped in a local minimum)"
         posterior_acc = round(float(np.mean(sampler.acceptance_fraction)), 3)
-    chi2 = float(2 * best.cost); n = len(y); dof = n - len(free)
+    chi2 = float(2 * best.cost); n = len(y); dof = n - len(names)
     bestp = full(best.x)
+    best_ab = a_b(best.x)
     out = {"model": f"afterglowpy {jet} jet, SimpleSpec", "z": z, "best_fit": {k: round(float(v), 4) for k, v in bestp.items()},
-           "best_fit_from": best_from, "free": free, "fixed": fixed, "chi2": round(chi2, 2), "dof": dof,
+           **({"host_A_B": round(best_ab, 3), "host_extinction": "SMC (Pei 1992), A_B in the host frame"} if host_extinction else {}),
+           "best_fit_from": best_from, "free": names, "fixed": fixed, "chi2": round(chi2, 2), "dof": dof,
            "reduced_chi2": round(chi2 / dof, 2) if dof > 0 else None, "n_points": n,
-           "bands": sorted({p[4] for p in pts}),
+           **({"window_s": [t_min_s, t_max_s]} if (t_min_s is not None or t_max_s is not None) else {}),
+           "bands": sorted({p[4] for p in pts}), **({"binned": {"dex": bin_dex, "bands": binned}} if binned else {}),
            "physical": {"E0_erg": 10 ** bestp["log10_E0"], "n0_cm3": 10 ** bestp["log10_n0"],
                         "eps_e": 10 ** bestp["log10_eps_e"], "eps_B": 10 ** bestp["log10_eps_B"]}}
-    at_bound = [k for k, v in zip(free, best.x) if min(v - BOUNDS[k][0], BOUNDS[k][1] - v) < 1e-3 * (BOUNDS[k][1] - BOUNDS[k][0])]
+    bnd = {**BOUNDS, "host_A_B": HOST_BOUNDS}
+    at_bound = [k for k, v in zip(names, best.x) if min(v - bnd[k][0], bnd[k][1] - v) < 1e-3 * (bnd[k][1] - bnd[k][0])]
     if at_bound:
         out["at_bound"] = at_bound
     if posterior_out:
@@ -176,18 +235,23 @@ def fit_afterglow(table, z: float, jet: str = "tophat", fixed: dict | None = Non
         out["fit_quality"] = f"χ²/dof = {chi2 / dof:.2f}: the model or the errors do not describe the data well (calibration offsets between telescopes, host extinction, or physics not in the model); posterior intervals are too narrow"
     out["seconds"] = round(time.time() - t0, 1)
 
+    def model(t_s, nu_hz):
+        return model_flux_mjy(bestp, z, t_s, nu_hz, jet) * host_factor(nu_hz, z, best_ab)
+
     def predict(band, tt):
-        f = model_flux_mjy(bestp, z, [tt], [band_frequency(band)], jet)[0]
+        f = model([tt], [band_frequency(band)])[0]
         return mjy_to_mag(f)[0] if f > 0 else float("nan")
     conflicts = []
     for tt, nn, f, _, b, src in lims:
-        fm = model_flux_mjy(bestp, z, [tt], [nn], jet)[0]
+        fm = model([tt], [nn])[0]
         if fm > f:
             conflicts.append({"band": b, "t_s": tt, "limit_mjy": f, "model_mjy": float(fm), "source": src})
     return {"fit": out, "points_used": [{"t_s": p[0], "band": p[4], "flux_mjy": p[2], "source": p[5]} for p in pts],
             **({"limits_in_conflict": conflicts} if conflicts else {}),
             **({"skipped_bands": sorted(skipped)} if skipped else {}),
             "_predict": predict,
+            # Model flux density (mJy) at any times (s) and frequencies (Hz): flux-density plots and spectra use it.
+            "_model": model,
             "method": "afterglowpy (Ryan et al. 2020) forward-shock model; bounded least squares in log10 flux"
                       + ("; emcee (Foreman-Mackey et al. 2013) flat priors in the bounds" if posterior else "")
                       + "; see starithm_toolkit.afterglow docstring for what is not modelled"}
