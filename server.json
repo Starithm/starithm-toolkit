@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "ai.starithm/toolkit",
   "title": "Starithm Toolkit",
-  "description": "Local, open-source transient analysis: afterglow and decay fits, extinction, k-corrections, plots.",
+  "description": "Astronomy & astrophysics: GRB afterglow and light-curve fits, extinction, k-corrections, plots.",
   "version": "0.2.1",
   "websiteUrl": "https://github.com/Starithm/starithm-toolkit",
   "repository": {
