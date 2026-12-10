@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -111,6 +112,29 @@ def from_starithm_light_curve(lc: dict) -> list[dict]:
     return out
 
 
+# Sources that are literature or archives, not the user's own data ("this work" in a figure).
+_LITERATURE = re.compile(r"^(GCN|ATel)\b|Swift Science Data Centre|ATLAS|ALeRCE|Transient Name Server|\bTNS\b|Fink|"
+                         r"Lasair|Fermi GBM|catalog|catalogue|fermigbrst|swift_grb_table", re.IGNORECASE)
+
+
+def is_own(row, table=None) -> bool:
+    """Whether a row is the user's own data: its source is in table.meta["own_sources"] when that is set (a source
+    marked {"own": true} when loading), else any source that is not a Circular, Telegram, catalogue or archive."""
+    src = str(row["source"] or "")
+    own = (getattr(table, "meta", {}) or {}).get("own_sources") if table is not None else None
+    if own is not None:
+        return src in own
+    return bool(src) and not _LITERATURE.search(src)
+
+
+def _is_source(x: Any) -> bool:
+    """One item of a list of sources (rather than one photometry row): a path / saved-table name / JSON string, a
+    Starithm MCP answer, or {"data": ..., "own": bool, "label": "..."}."""
+    if isinstance(x, (str, Path)):
+        return True
+    return isinstance(x, dict) and ("data" in x or "values" in x or "light_curves" in x or "bands" in x or "series" in x)
+
+
 def load_photometry(data: Any, t0_mjd: float | None = None) -> Table:
     """Photometry from: a path to a CSV / ECSV / JSON file, the name of a table saved in the workspace, a JSON
     string, a get_event_values answer (dict with `values`), a get_light_curve answer (dict with `light_curves`), or a
@@ -118,13 +142,47 @@ def load_photometry(data: Any, t0_mjd: float | None = None) -> Table:
 
     t0_mjd: the event's T0 as an MJD; rows with only an MJD (get_light_curve's optical bands) get t = (mjd − T0) days
     in seconds, so the fits can use them."""
-    t = _load(data)
+    if isinstance(data, list) and data and all(_is_source(x) for x in data):
+        t = _combine(data)
+    else:
+        t = _load(data)
     if t0_mjd is not None:
         for row in t:
             if (row["t"] is None or row["t"] != row["t"]) and row["mjd"] is not None and row["mjd"] == row["mjd"]:
                 row["t"] = (float(row["mjd"]) - float(t0_mjd)) * 86400.0
         t.meta["t0_mjd"] = float(t0_mjd)
     return t
+
+
+def _combine(sources: list) -> Table:
+    """Several sources in one table (the user's file + Starithm's circular values + an archive light curve). Each row
+    keeps its source; {"data": ..., "label": "LT/IO:O"} renames a source, {"own": true / false} says whether it is the
+    user's own data (default: anything not a Circular, Telegram, catalogue or archive)."""
+    from astropy.table import vstack
+    parts, own, explicit = [], set(), False
+    for item in sources:
+        spec = item if isinstance(item, dict) and "data" in item else {"data": item}
+        t = _load(spec["data"])
+        if spec.get("label"):
+            for row in t:
+                row["source"] = spec["label"]
+        srcs = {str(r["source"] or "") for r in t}
+        if "own" in spec:
+            explicit = True
+            if spec["own"]:
+                own |= srcs
+        else:
+            own |= {s for s in srcs if s and not _LITERATURE.search(s)}
+        parts.append(t)
+    out = vstack(parts, metadata_conflicts="silent") if parts else _table([])
+    out.meta = {"sources": len(parts)}
+    for p in parts:
+        for k in ("extinction", "xray_conversion", "ignored_columns"):
+            if k in p.meta:
+                out.meta.setdefault(k, p.meta[k])
+    if explicit or own:
+        out.meta["own_sources"] = sorted(own)
+    return out
 
 
 def _load(data: Any) -> Table:

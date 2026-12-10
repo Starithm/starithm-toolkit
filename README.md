@@ -55,6 +55,23 @@ The assistant passes the Starithm MCP's rows to this toolkit's tools.
 | `plot_styles` | Journal figure formats the plot tools take as `style=`: MNRAS, A&A, AAS, Nature (single or double column), or your own `\the\columnwidth`. Sets width, serif / sans-serif font at 7–8 pt, inward ticks on all sides, a colour-blind-safe palette and 300 dpi; save as .pdf for vector output. |
 | `xray_to_flux_density` | Turns integrated X-ray fluxes (e.g. Swift-XRT 0.3–10 keV, erg cm⁻² s⁻¹) into flux densities in mJy at one energy, for a power-law spectrum of photon index Γ that you give (and say where it came from). |
 
+### Your data with the Circulars
+
+Give `data` a list of sources and they are plotted and fitted together, each point keeping where it came from:
+
+> Plot my LT photometry (`lt_grb.csv`) of GRB 261007A with everything the Circulars report, flux density, MNRAS
+> single column, with residuals and one symbol per telescope.
+
+```python
+data = [{"data": "lt_grb.csv", "label": "LT/IO:O", "own": True},   # your data: drawn filled, "this work"
+        starithm_values]                                            # the Starithm MCP's get_event_values answer
+```
+
+The figure draws your points filled and the Circulars' open (one symbol per telescope and Circular with
+`markers="source"`), shades the fit's 16–84 % posterior band, adds an observed − model panel with `residuals=True`,
+and labels bands at the curve ends with `labels="edge"`. The tool's answer includes a draft caption to edit. Your
+file is read on your machine and never sent anywhere.
+
 ### In Python
 
 ```python

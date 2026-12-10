@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "starithm-toolkit"
-version = "0.3.0"
+version = "0.3.1"
 description = "Open-source analysis tools and a local MCP server for transient astronomy: light-curve and afterglow fits, extinction, k-corrections, host offsets, FITS indexing, plots."
 readme = "README.md"
 license = "BSD-3-Clause"

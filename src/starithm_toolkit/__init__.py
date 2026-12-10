@@ -4,7 +4,7 @@
     from starithm_toolkit.afterglow import fit_afterglow      # pip install 'starithm-toolkit[afterglow]'
     from starithm_toolkit.fits_index import index_fits, find_fits
 """
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 from .convert import ab_to_vega, band_frequency, band_key, flux_to_mjy, mag_to_mjy, mjy_to_mag, vega_to_ab  # noqa: F401
 from .dust import a_band, correct, irsa_ebv  # noqa: F401
