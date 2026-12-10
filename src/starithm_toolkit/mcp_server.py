@@ -19,7 +19,7 @@ from .convert import ab_to_vega, mag_to_mjy, mjy_to_mag, vega_to_ab
 from .dust import correct, irsa_ebv
 from .fit import fit_decay
 from .host import host_offset as _host_offset
-from .photometry import load_photometry, to_rows
+from .photometry import load_photometry, select_rows, to_rows
 from .plot import draft_caption, plot_flux_density, plot_light_curve, plot_sed
 from .fluxdensity import xray_to_flux_density
 from .style import list_styles, resolve as resolve_style
@@ -65,9 +65,20 @@ def _strip(r: dict) -> dict:
     return r
 
 
+def _select(t, select: dict | None):
+    """select: {"bands": [...], "exclude_bands": [...], "sources": [...], "exclude_sources": [...], "t_min_s", "t_max_s"}."""
+    if not select:
+        return t
+    allowed = {"bands", "exclude_bands", "sources", "exclude_sources", "t_min_s", "t_max_s"}
+    bad = set(select) - allowed
+    if bad:
+        raise ValueError(f"unknown select keys: {', '.join(sorted(bad))} (use {', '.join(sorted(allowed))})")
+    return select_rows(t, **select)
+
+
 def _prep(data: Any, t0_mjd: float | None, ebv_sfd: float | None, photon_index: float | None, at_kev: float,
-          photon_index_source: str):
-    t = _load(data, t0_mjd)
+          photon_index_source: str, select: dict | None = None):
+    t = _select(_load(data, t0_mjd), select)
     if ebv_sfd is not None:
         t = correct(t, ebv_sfd)
     if photon_index is not None:
@@ -132,18 +143,23 @@ def correct_extinction(data: Any, ebv_sfd: float | None = None, ra_deg: float | 
 
 @_tool(name="fit_decay")
 def fit_decay_tool(data: Any, model: str = "auto", band: str | None = None, t_min_s: float | None = None, t_max_s: float | None = None,
-                   t0_mjd: float | None = None) -> dict:
+                   t0_mjd: float | None = None, select: dict | None = None) -> dict:
     """Fit F ∝ t^−α (or a broken power law) with emcee: medians and 16th/84th percentiles, χ², points used (with
     their sources) and limits the fit conflicts with. model: "auto", "power_law", "broken_power_law". Times are seconds
     after T0; use t_min_s / t_max_s to fit the same window as a circular's own decay index."""
-    return _strip(fit_decay(_load(data, t0_mjd), model=model, band=band, t_min=t_min_s, t_max=t_max_s))
+    t = _select(_load(data, t0_mjd), select)
+    out = _strip(fit_decay(t, model=model, band=band, t_min=t_min_s, t_max=t_max_s))
+    if "selection" in t.meta:
+        out["selection"] = t.meta["selection"]
+    return out
 
 
 @_tool()
 def fit_afterglow(data: Any, z: float, jet: str = "tophat", fixed: dict | None = None, posterior: bool = False,
                   t0_mjd: float | None = None, ebv_sfd: float | None = None, photon_index: float | None = None,
                   at_kev: float = 1.0, photon_index_source: str = "", bin_dex: float | None = None,
-                  t_min_s: float | None = None, t_max_s: float | None = None, host_extinction: bool = False) -> dict:
+                  t_min_s: float | None = None, t_max_s: float | None = None, host_extinction: bool = False,
+                  select: dict | None = None) -> dict:
     """Fit a physical forward-shock afterglow model (afterglowpy, Ryan et al. 2020): E0, θ_c, n0, p, ε_e, ε_B, θ_obs.
     Needs the redshift z: if unknown, ask the user (or use the Starithm MCP's event values); do not guess one.
     Pass ebv_sfd to correct Milky Way extinction first. jet: "tophat" (fast) or "gaussian" (≈15× slower; best fit
@@ -157,13 +173,15 @@ def fit_afterglow(data: Any, z: float, jet: str = "tophat", fixed: dict | None =
     (often before ~10^3.5 s), which are not forward-shock emission. host_extinction=True fits host-galaxy dust (SMC,
     A_B in the host frame) as well: use it when optical sits below what X-ray implies. Needs: pip install 'starithm-toolkit[afterglow]'."""
     from .afterglow import fit_afterglow as _fit
-    t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source)
+    t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source, select)
     if jet == "gaussian" and posterior:
         raise ValueError("posterior sampling is only offered for the top-hat jet (the Gaussian jet is ≈15× slower)")
     out = _strip(_fit(t, z, jet=jet, fixed=fixed, posterior=posterior, bin_dex=bin_dex, t_min_s=t_min_s, t_max_s=t_max_s,
                     host_extinction=host_extinction))
     if "xray_conversion" in t.meta:
         out["xray_conversion"] = t.meta["xray_conversion"]
+    if "selection" in t.meta:
+        out["selection"] = t.meta["selection"]
     return out
 
 
@@ -212,7 +230,8 @@ def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay"
                           photon_index_source: str = "", scale: Any = "auto", posterior: bool = False,
                           fixed: dict | None = None, bin_dex: float | None = None, t_min_s: float | None = None,
                           t_max_s: float | None = None, host_extinction: bool = False, style: Any = None,
-                          markers: str = "band", residuals: bool = False, uncertainty: bool = True, labels: str = "legend") -> dict:
+                          markers: str = "band", residuals: bool = False, uncertainty: bool = True, labels: str = "legend",
+                          select: dict | None = None, html: bool = False) -> dict:
     """Plot a light curve with a fit. y = "magnitude" (default: magnitude against log time) or "flux_density" (mJy
     against days, both log, every band radio to X-ray, the way afterglow papers show them; bands spread apart by
     scale="auto" with the factors in the legend, None, or {band: factor}). fit = "decay" (power law; magnitude only),
@@ -227,9 +246,14 @@ def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay"
     own. The user's own points are drawn filled ("this work") and Circular values open. markers="source": one shape
     per telescope / Circular, labelled in the legend. residuals=True: an observed − model panel. uncertainty: shade the
     fit's 16–84 % band (with posterior=True). labels="edge": band names at the right end of each curve (flux density).
-    The answer includes a draft caption to edit. Writes a PNG or PDF (default: the workspace's plots/ folder)
+    The answer includes a draft caption to edit.
+    select: which data to use, e.g. {"bands": ["r", "i"], "exclude_sources": ["GCN 45835"]} ("r" takes r, r', SDSS r;
+    a source is "GCN 45835" or "45835", or a file / label; also t_min_s / t_max_s): when the user asks to use only some
+    filters or Circulars, pass it here rather than re-sending the rows. html=True also writes an interactive HTML file
+    next to the figure (filters, Circulars and "this work" switched on and off with checkboxes; needs the
+    [interactive] extra); a path ending in .html writes only that. Writes a PNG or PDF (default: the workspace's plots/ folder)
     and returns its path."""
-    t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source)
+    t = _prep(data, t0_mjd, ebv_sfd, photon_index, at_kev, photon_index_source, select)
     f = None
     if fit == "decay":
         if y == "flux_density":
@@ -242,14 +266,22 @@ def plot_light_curve_tool(data: Any, path: str | None = None, fit: str = "decay"
         f = _fit(t, z, fixed=fixed, posterior=posterior, bin_dex=bin_dex, t_min_s=t_min_s, t_max_s=t_max_s,
                  host_extinction=host_extinction)
     path = path or _plot_path(title, "light-curve")
-    if y == "flux_density":
+    html_path = None
+    if path.lower().endswith(".html") or html:
+        from .interactive import plot_interactive
+        html_path = plot_interactive(t, path if path.lower().endswith(".html") else re.sub(r"\.(png|pdf|svg)$", "", path) + ".html",
+                                     fit=f, y=y, title=title)
+    if path.lower().endswith(".html"):
+        pass
+    elif y == "flux_density":
         plot_flux_density(t, path, fit=f, title=title, scale=scale, style=style, markers=markers, residuals=residuals,
                           uncertainty=uncertainty, labels=labels)
     elif y == "magnitude":
         plot_light_curve(t, path, fit=f, title=title, style=style, markers=markers, residuals=residuals, uncertainty=uncertainty)
     else:
         raise ValueError('y is "magnitude" or "flux_density"')
-    return {"path": path, "format": resolve_style(style).describe(), "caption_draft": draft_caption(t, f, y),
+    return {"path": path, **({"html": html_path} if html_path else {}), "format": resolve_style(style).describe(),
+            "caption_draft": draft_caption(t, f, y), **({"selection": t.meta["selection"]} if "selection" in t.meta else {}),
             **({"fit": _strip(dict(f))} if f else {}),
             **({"xray_conversion": t.meta["xray_conversion"]} if "xray_conversion" in t.meta else {})}
 

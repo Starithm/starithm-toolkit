@@ -279,3 +279,43 @@ def to_rows(t: Table) -> list[dict]:
             r[c] = v
         out.append(r)
     return out
+
+
+def _src_key(x: Any) -> str:
+    """"GCN 45835", "GCN-45835", "45835" → "gcn 45835"; other sources lower-cased."""
+    t = str(x or "").strip().lower().replace("-", " ")
+    return f"gcn {t}" if t.isdigit() else t
+
+
+def select_rows(table: Table, bands: list[str] | None = None, exclude_bands: list[str] | None = None,
+                sources: list[str] | None = None, exclude_sources: list[str] | None = None,
+                t_min_s: float | None = None, t_max_s: float | None = None) -> Table:
+    """The rows to use: by band (a family name matches its variants: "r" takes r, r', SDSS r, ZTF r), by source ("GCN
+    45835" or "45835", a file or label) and by time after T0. The choice is recorded in table.meta["selection"] so a
+    fit, a figure and its caption say what was left out."""
+    from .convert import band_key
+    fam = lambda b: band_key(str(b or "")).lower()  # noqa: E731
+    want_b = {fam(b) for b in bands} if bands else None
+    drop_b = {fam(b) for b in exclude_bands or []}
+    want_s = {_src_key(x) for x in sources} if sources else None
+    drop_s = {_src_key(x) for x in exclude_sources or []}
+    keep = []
+    for i, r in enumerate(table):
+        b, s_ = fam(r["band"]), _src_key(r["source"])
+        if want_b is not None and b not in want_b:
+            continue
+        if b in drop_b or s_ in drop_s:
+            continue
+        if want_s is not None and s_ not in want_s:
+            continue
+        t = r["t"]
+        if t is not None and t == t and ((t_min_s is not None and t < t_min_s) or (t_max_s is not None and t > t_max_s)):
+            continue
+        keep.append(i)
+    out = table[keep]
+    out.meta = dict(table.meta)
+    sel = {k: v for k, v in {"bands": bands, "exclude_bands": exclude_bands, "sources": sources,
+                             "exclude_sources": exclude_sources, "t_min_s": t_min_s, "t_max_s": t_max_s}.items() if v}
+    if sel:
+        out.meta["selection"] = {**sel, "rows_kept": len(out), "rows_before": len(table)}
+    return out

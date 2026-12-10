@@ -67,6 +67,13 @@ data = [{"data": "lt_grb.csv", "label": "LT/IO:O", "own": True},   # your data: 
         starithm_values]                                            # the Starithm MCP's get_event_values answer
 ```
 
+To use only some of the data, say so ("only r and i", "leave out GCN 45835"): the plot and fit tools take a `select`
+option (`{"bands": ["r", "i"], "exclude_sources": ["GCN 45835"]}`, also by time), and the caption records it.
+
+**Interactive figures:** `html=True` (or a path ending in `.html`) writes a self-contained HTML file with checkboxes
+for every filter, every source (each GCN Circular, your own files) and "this work", hover details for each point, and
+the model following its filter. It works offline. *Extra: `[interactive]` (Plotly, MIT).*
+
 The figure draws your points filled and the Circulars' open (one symbol per telescope and Circular with
 `markers="source"`), shades the fit's 16–84 % posterior band, adds an observed − model panel with `residuals=True`,
 and labels bands at the curve ends with `labels="edge"`. The tool's answer includes a draft caption to edit. Your

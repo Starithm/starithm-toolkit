@@ -416,6 +416,15 @@ def draft_caption(table, fit: dict | None = None, kind: str = "magnitude") -> st
             txt += f" Host extinction (SMC, Pei 1992) A_B = {f['host_A_B']:.2f}."
     elif "alpha" in f or "alpha_1" in f:
         txt += " Curves: power-law decay fit with a shared index per band (emcee posterior median, 16–84 % band shaded)."
+    sel = meta.get("selection")
+    if sel:
+        parts_ = []
+        if sel.get("bands"): parts_.append("bands " + ", ".join(sel["bands"]) + " only")
+        if sel.get("exclude_bands"): parts_.append("without " + ", ".join(sel["exclude_bands"]))
+        if sel.get("sources"): parts_.append("from " + ", ".join(sel["sources"]) + " only")
+        if sel.get("exclude_sources"): parts_.append("excluding " + ", ".join(sel["exclude_sources"]))
+        if sel.get("t_min_s") or sel.get("t_max_s"): parts_.append(f"T0 + {sel.get('t_min_s') or 0:g}–{sel.get('t_max_s') or '∞'} s")
+        txt += " Data selected: " + "; ".join(parts_) + "."
     txt += " Times are from T0."
     return txt
 

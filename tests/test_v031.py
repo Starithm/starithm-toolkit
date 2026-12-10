@@ -56,3 +56,29 @@ def test_afterglow_band_flux_density_plot_with_edge_labels(tmp_path):
     w, _ = Image.open(tmp_path / "fd.png").size
     assert abs(w - 244 / 72.27 * 300) <= 1      # the legend below does not change the column width
     assert "16–84 % band" in draft_caption(t, f, "flux_density")
+
+
+def test_select_rows_by_band_family_source_and_time(tmp_path):
+    from starithm_toolkit.photometry import select_rows
+    t = load_photometry([{"data": _own_csv(tmp_path), "own": True}, VALUES])
+    r_only = select_rows(t, bands=["r"])
+    assert len(r_only) == 9                                     # all r: own + Circulars
+    no_c = select_rows(t, exclude_sources=["45821", "GCN 45822"])
+    assert len(no_c) == 7 and no_c.meta["selection"]["rows_before"] == 9
+    late = select_rows(t, t_min_s=20000)
+    assert all(r["t"] >= 20000 for r in late)
+
+
+plotly = pytest.importorskip("plotly")
+
+
+def test_interactive_html_has_checkboxes_per_filter_source_and_this_work(tmp_path):
+    from starithm_toolkit.fit import fit_decay
+    from starithm_toolkit.interactive import plot_interactive
+    t = load_photometry([{"data": _own_csv(tmp_path), "own": True}, VALUES])
+    f = fit_decay(t, nsteps=300)
+    out = plot_interactive(t, str(tmp_path / "lc.html"), fit=f, y="magnitude", title="test")
+    page = (tmp_path / "lc.html").read_text()
+    assert 'data-fam="r"' in page and 'data-src="VLT (GCN 45820)"' in page and 'data-own="1"' in page
+    assert "Plotly.restyle" in page and "starithm-toolkit" in page
+    assert len(page) > 1_000_000   # Plotly is embedded: works offline
