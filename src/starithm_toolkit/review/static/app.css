@@ -32,8 +32,10 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line-2);
 .topbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 420px) auto; gap: 24px; align-items: center;
   padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.brand-mark { width: 26px; height: 26px; border-radius: 7px; flex: none;
-  background: radial-gradient(circle at 30% 30%, #fff 0 2px, transparent 3px), linear-gradient(135deg, #2f5bd3, #6b3fd3); }
+.brand-logo { display: flex; align-items: center; gap: 8px; flex: none; color: var(--ink); text-decoration: none; }
+.brand-logo img { width: 28px; height: 28px; display: block; }
+.brand-name { font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+.brand-sep { width: 1px; height: 28px; background: var(--line); flex: none; }
 .brand-text { min-width: 0; }
 .eyebrow { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 h1 { font-size: 15px; font-weight: 600; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
