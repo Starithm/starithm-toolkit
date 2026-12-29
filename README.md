@@ -54,6 +54,7 @@ The assistant passes the Starithm MCP's rows to this toolkit's tools.
 | `plot_sed` | Spectra: flux density against frequency at chosen times, the afterglow model from radio to X-ray with the data taken near each time. Shows where the synchrotron breaks sit. |
 | `plot_styles` | Journal figure formats the plot tools take as `style=`: MNRAS, A&A, AAS, Nature (single or double column), or your own `\the\columnwidth`. Sets width, serif / sans-serif font at 7–8 pt, inward ticks on all sides, a colour-blind-safe palette and 300 dpi; save as .pdf for vector output. |
 | `xray_to_flux_density` | Turns integrated X-ray fluxes (e.g. Swift-XRT 0.3–10 keV, erg cm⁻² s⁻¹) into flux densities in mJy at one energy, for a power-law spectrum of photon index Γ that you give (and say where it came from). |
+| `review_study` / `review_status` | Opens a local page to check every value a study used, next to its paper, and reads back the verdicts. See [Review a study](#review-a-study-before-trusting-it). |
 
 ### Your data with the Circulars
 
@@ -78,6 +79,57 @@ The figure draws your points filled and the Circulars' open (one symbol per tele
 `markers="source"`), shades the fit's 16–84 % posterior band, adds an observed − model panel with `residuals=True`,
 and labels bands at the curve ends with `labels="edge"`. The tool's answer includes a draft caption to edit. Your
 file is read on your machine and never sent anywhere.
+
+### Review a study before trusting it
+
+When your assistant runs a study with the Starithm MCP and this toolkit and writes a paper, check every value it used
+before you trust the result. The assistant keeps a `values.json` beside the paper while it works, then calls
+`review_study`; you get a local link (127.0.0.1 only):
+
+- **left:** the paper PDF; **right:** one card per value, grouped by where the paper uses it (Figure 2, Table 1,
+  Section 3), with its unit, band, time, event, and source: the GCN Circular or arXiv paper with the quote, the value
+  marked in it, and a link (`gcn.nasa.gov/circulars/<n>`, `arxiv.org/abs/<id>`), or the model or file it came from;
+- **click a card** and the value is found and highlighted in the PDF (on the page given in `values.json` first);
+- **approve / wrong / unsure**, the right value when it is wrong, and a note. Keys: `j`/`k` move, `1` `2` `3` set the
+  verdict, `0` clears it, `n` note, `f` next match in the PDF. Progress ("58 of 72 checked, 2 wrong") and filters
+  (unchecked, wrong, unsure; by source).
+
+Verdicts are saved at once to `review.json` next to `values.json`. `review_status` gives the assistant the wrong and
+unsure values with your corrections and notes; it fixes the data, reruns, rebuilds the paper and `values.json`, and
+asks you to look again. A value that changed since you checked it shows as changed and counts as unchecked.
+
+Without an assistant: `python -m starithm_toolkit.review paper.pdf values.json`.
+
+**For assistants:** while doing a study, write `values.json`, one entry per value the paper uses (measurements,
+limits, redshifts, model numbers, assumptions), and call `review_study` before you call the study final. Keep ids
+stable across reruns: verdicts are kept by id.
+
+```json
+{"study": {"title": "Kilonova limits from GCN Circulars"},
+ "values": [
+  {"id": "grb211106a-R-2.92d", "label": "VLT/FORS2 R limit", "value": 26.2, "unit": "Vega mag", "band": "R",
+   "time": "2.92 d after T0", "event": "GRB 211106A", "quantity": "magnitude", "kind": "upper_limit",
+   "source": {"type": "starithm", "circular": 31070, "quote": "down to R > 26.2 (Vega, preliminary calibration)"},
+   "used_in": [{"where": "Table 1", "page": 4}, {"where": "Figure 1", "page": 3}]},
+  {"id": "grb211106a-z-ferro", "label": "host photo-z", "value": 0.64, "event": "GRB 211106A", "kind": "measurement",
+   "source": {"type": "paper", "arxiv": "2309.03000", "quote": "..."}, "used_in": ["Table 1"]},
+  {"id": "h0", "label": "Hubble constant", "value": 67.7, "unit": "km/s/Mpc", "kind": "assumption",
+   "source": {"type": "model", "name": "flat LCDM, Planck18"}, "used_in": ["Section 2"]}]}
+```
+
+| Field | |
+|---|---|
+| `id` | required; unique, stable across reruns |
+| `value` | required; number or string (`"0.39–0.41"`); `error` optional (number or `[minus, plus]`) |
+| `label`, `unit`, `band`, `time`, `event`, `quantity`, `notes` | text, all optional |
+| `kind` | `detection`, `upper_limit`, `lower_limit`, `measurement`, `derived`, `parameter`, `assumption`, `other` |
+| `source` | required: `type` = `starithm` (needs `circular`), `paper` (needs `arxiv`, `doi` or `url`), `model`, `file` or `other`; plus `quote` (verbatim), `url`, `name`, `file` |
+| `used_in` | list of `{"where": "Table 1", "page": 4}` (page optional) or plain strings |
+| `paper_text` | the value as printed, if it differs (`"26.2"` for 26.21); used to find it in the PDF |
+
+The full JSON Schema is [`src/starithm_toolkit/review/values.schema.json`](src/starithm_toolkit/review/values.schema.json);
+the checks run in Python with no extra dependencies and list every problem at once. The page uses a bundled copy of
+PDF.js and makes no outside requests; the server serves only the paper, the values and its own files.
 
 ### In Python
 

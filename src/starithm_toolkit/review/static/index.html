@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study review · Starithm</title>
+<script src="/static/theme-init.js"></script>
+<link rel="icon" type="image/svg+xml" href="/static/starithm-logo.svg">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <a class="brand-logo" href="https://starithm.ai" target="_blank" rel="noopener" title="Starithm">
+      <img src="/static/starithm-logo.svg" alt="" width="28" height="28"><span class="brand-name">Starithm</span>
+    </a>
+    <span class="brand-sep" aria-hidden="true"></span>
+    <div class="brand-text">
+      <div class="eyebrow">Study review · starithm-toolkit</div>
+      <h1 id="study-title">Loading…</h1>
+    </div>
+  </div>
+  <div class="progress" aria-live="polite">
+    <div class="progress-text" id="progress-text">–</div>
+    <div class="progress-bar" id="progress-bar" role="img" aria-label="review progress">
+      <span class="seg approved"></span><span class="seg wrong"></span><span class="seg unsure"></span>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="save-state" id="save-state"></span>
+    <button class="ghost" id="reload-btn" title="Read values.json again (after the assistant rebuilds it)">Reload values</button>
+    <button class="ghost" id="theme-btn" title="Switch between dark and light">Light</button>
+    <button class="ghost" id="help-btn" title="Keyboard shortcuts (?)">Keys</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="pdf-pane" aria-label="Paper">
+    <div class="pdf-toolbar">
+      <span class="paper-name" id="paper-name"></span>
+      <span class="page-num" id="page-num"></span>
+      <span class="find-status" id="find-status" aria-live="polite"></span>
+      <span class="spacer"></span>
+      <button class="icon" id="prev-match" title="Previous match">‹</button>
+      <button class="icon" id="next-match" title="Next match (f)">›</button>
+      <span class="divider"></span>
+      <button class="icon" id="zoom-out" title="Zoom out">−</button>
+      <button class="icon" id="zoom-in" title="Zoom in">+</button>
+    </div>
+    <div class="pdf-scroll" id="pdf-scroll"><div class="pdf-pages" id="pdf-pages"></div></div>
+  </section>
+
+  <section class="values-pane" aria-label="Values">
+    <div class="filters">
+      <div class="seg-control" id="status-filter" role="tablist">
+        <button data-f="all" class="on">All <b></b></button>
+        <button data-f="unchecked">Unchecked <b></b></button>
+        <button data-f="wrong">Wrong <b></b></button>
+        <button data-f="unsure">Unsure <b></b></button>
+        <button data-f="approved">Approved <b></b></button>
+      </div>
+      <label class="source-filter">Source
+        <select id="source-filter"><option value="all">All sources</option></select>
+      </label>
+    </div>
+    <div class="banner" id="banner" hidden></div>
+    <div class="cards" id="cards"></div>
+    <footer class="keys-hint" id="keys-hint">
+      <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>1</kbd> approve · <kbd>2</kbd> wrong · <kbd>3</kbd> unsure ·
+      <kbd>0</kbd> clear · <kbd>n</kbd> note · <kbd>f</kbd> next match
+    </footer>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
