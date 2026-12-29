@@ -1,0 +1,342 @@
+[
+{
+"candid": "ZTF25abkwytp3171246463015",
+"oid": "ZTF25abkwytp",
+"mjd": 60925.24646990001,
+"fid": 1,
+"mag": 17.422800064086914,
+"e_mag": 0.0257568322122097,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 19.314899444580078,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3173204573015",
+"oid": "ZTF25abkwytp",
+"mjd": 60927.20457179984,
+"fid": 2,
+"mag": 16.860910415649414,
+"e_mag": 0.012607261538505554,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 19.702499389648438,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3160203543015",
+"oid": "ZTF25abkwytp",
+"mjd": 60914.2035416998,
+"fid": 2,
+"mag": 16.96114730834961,
+"e_mag": 0.010355436243116856,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.46339988708496,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3160185643015",
+"oid": "ZTF25abkwytp",
+"mjd": 60914.185648099985,
+"fid": 1,
+"mag": 17.170642852783203,
+"e_mag": 0.01056328322738409,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.564899444580078,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3150262973015",
+"oid": "ZTF25abkwytp",
+"mjd": 60904.26297450019,
+"fid": 1,
+"mag": 22.189634323120117,
+"e_mag": 0.6014863848686218,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.50779914855957,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3133282013015",
+"oid": "ZTF25abkwytp",
+"mjd": 60887.28201390011,
+"fid": 1,
+"mag": 24.20961570739746,
+"e_mag": 3.5552384853363037,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.618499755859375,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3133247173015",
+"oid": "ZTF25abkwytp",
+"mjd": 60887.2471758998,
+"fid": 2,
+"mag": 23.055452346801758,
+"e_mag": 1.4984583854675293,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.538000106811523,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3163199363015",
+"oid": "ZTF25abkwytp",
+"mjd": 60917.19936340023,
+"fid": 2,
+"mag": 16.825942993164062,
+"e_mag": 0.009305200539529324,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.450700759887695,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3150250423015",
+"oid": "ZTF25abkwytp",
+"mjd": 60904.25042819977,
+"fid": 2,
+"mag": 23.826662063598633,
+"e_mag": 3.016291379928589,
+"isdiffpos": -1,
+"dubious": true,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.57710075378418,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3165203793015",
+"oid": "ZTF25abkwytp",
+"mjd": 60919.203796300106,
+"fid": 2,
+"mag": 16.784635543823242,
+"e_mag": 0.009391563944518566,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.28529930114746,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3173166083015",
+"oid": "ZTF25abkwytp",
+"mjd": 60927.16608799994,
+"fid": 1,
+"mag": 17.52361297607422,
+"e_mag": 0.01790750026702881,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 19.92300033569336,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3171187023015",
+"oid": "ZTF25abkwytp",
+"mjd": 60925.187025499996,
+"fid": 2,
+"mag": 16.71896743774414,
+"e_mag": 0.011246485635638237,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 19.832599639892578,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3169247143015",
+"oid": "ZTF25abkwytp",
+"mjd": 60923.24714120012,
+"fid": 2,
+"mag": 16.82791519165039,
+"e_mag": 0.017590343952178955,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 19.228300094604492,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3169163613015",
+"oid": "ZTF25abkwytp",
+"mjd": 60923.163611100055,
+"fid": 1,
+"mag": 17.307727813720703,
+"e_mag": 0.01486095692962408,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 19.800600051879883,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3180185273015",
+"oid": "ZTF25abkwytp",
+"mjd": 60934.185277800076,
+"fid": 2,
+"mag": 17.05460548400879,
+"e_mag": 0.01042449101805687,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.516700744628906,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3180139433015",
+"oid": "ZTF25abkwytp",
+"mjd": 60934.13943290012,
+"fid": 1,
+"mag": 18.105924606323242,
+"e_mag": 0.01828370988368988,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.58049964904785,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3178270283015",
+"oid": "ZTF25abkwytp",
+"mjd": 60932.27028940013,
+"fid": 2,
+"mag": 17.02954864501953,
+"e_mag": 0.014000964350998402,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 19.84980010986328,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3175265493015",
+"oid": "ZTF25abkwytp",
+"mjd": 60929.265497699846,
+"fid": 1,
+"mag": 17.655981063842773,
+"e_mag": 0.037904366850852966,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 19.066200256347656,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3175223143015",
+"oid": "ZTF25abkwytp",
+"mjd": 60929.22314810008,
+"fid": 2,
+"mag": 16.913991928100586,
+"e_mag": 0.013626869767904282,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 19.756399154663086,
+"procstatus": "0",
+"programid": 1
+}
+},
+{
+"candid": "ZTF25abkwytp3167158983015",
+"oid": "ZTF25abkwytp",
+"mjd": 60921.15898150019,
+"fid": 2,
+"mag": 16.758087158203125,
+"e_mag": 0.010086284950375557,
+"isdiffpos": 1,
+"dubious": false,
+"corrected": false,
+"extra_fields": {
+"exptime": 30.0,
+"diffmaglim": 20.099199295043945,
+"procstatus": "0",
+"programid": 1
+}
+}
+]

@@ -396,6 +396,49 @@ def review_status(values_path: str) -> dict:
     return _status(values_path)
 
 
+def _survey_answer(t, save_as: str | None, note: str, max_rows: int = 500) -> dict:
+    meta = {k: v for k, v in t.meta.items() if isinstance(v, (str, int, float, bool, dict, type(None)))}
+    out = {"n_rows": len(t), "detections": sum(1 for r in t if not r["limit"]), "upper_limits": sum(1 for r in t if r["limit"]),
+           "bands": sorted({str(r["band"]) for r in t}), "provenance": meta, "rows": to_rows(t)[:max_rows]}
+    if len(t) > max_rows:
+        out["rows_note"] = f"first {max_rows} rows shown; save_as keeps all {len(t)}"
+    if save_as:
+        out["saved"] = str(save_table(t, save_as, note=note, overwrite=True))
+    return out
+
+
+@_tool(name="ztf_photometry")
+def ztf_photometry_tool(ztf_name: str, forced: bool = True, save_as: str | None = None) -> dict:
+    """ZTF light curve of one supernova / TDE / transient from the ALeRCE broker, fetched from this machine (no
+    account): alert detections (PSF on difference images), 5-sigma non-detection limits, and ZTF forced photometry
+    when ALeRCE has it (about 2023 on). Give the ZTF name (TNS and the Starithm MCP list it, e.g. 'ZTF19aapreis').
+    MJDs are mid-exposure. Each row's source names ALeRCE and the object; cite ALeRCE (Förster et al. 2021) and ZTF.
+    save_as keeps the table in the workspace."""
+    from .survey_photometry import ztf_photometry
+    t = ztf_photometry(ztf_name, forced=forced)
+    return _survey_answer(t, save_as, f"ZTF via ALeRCE, {ztf_name}, fetched {dt.date.today().isoformat()}")
+
+
+@_tool(name="atlas_forced_photometry")
+def atlas_forced_photometry_tool(ra_deg: float | None = None, dec_deg: float | None = None, mjd_min: float | None = None,
+                                 mjd_max: float | None = None, task_url: str | None = None, max_wait_s: float = 300,
+                                 snr_detect: float = 3.0, limit_sigma: float = 3.0, save_as: str | None = None) -> dict:
+    """ATLAS forced photometry at a position (whole sky, 2015 on), on the user's OWN ATLAS account. The token is read
+    from ~/.config/starithm-toolkit/credentials.ini ([atlas] token = ...); never ask the user to paste it in chat. Jobs
+    queue on a volunteer-run server: if it is not done within max_wait_s you get task_url; call again with it to
+    collect (do not resubmit). Detection at uJy/duJy >= snr_detect, else a 3- or 5-sigma upper limit; MJDs are
+    mid-exposure; every row names the job id. Keep mjd_min/mjd_max to the transient (e.g. 30 d before discovery to a
+    year after): long windows load the server."""
+    from .survey_photometry import AtlasClient
+    if task_url is None and (ra_deg is None or dec_deg is None or mjd_min is None):
+        raise ValueError("give ra_deg, dec_deg and mjd_min (or task_url from an earlier call)")
+    r = AtlasClient().fetch(ra_deg or 0.0, dec_deg or 0.0, mjd_min or 0.0, mjd_max, task_url=task_url, max_wait_s=max_wait_s,
+                            snr_detect=snr_detect, limit_sigma=limit_sigma)
+    if r["status"] != "done":
+        return r
+    return {"status": "done", "job": r["job"], **_survey_answer(r["table"], save_as, f"ATLAS forced photometry job {r['job']}")}
+
+
 @_tool()
 def about() -> dict:
     """What this toolkit is and how to use it with the Starithm MCP."""

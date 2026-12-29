@@ -54,6 +54,8 @@ The assistant passes the Starithm MCP's rows to this toolkit's tools.
 | `plot_sed` | Spectra: flux density against frequency at chosen times, the afterglow model from radio to X-ray with the data taken near each time. Shows where the synchrotron breaks sit. |
 | `plot_styles` | Journal figure formats the plot tools take as `style=`: MNRAS, A&A, AAS, Nature (single or double column), or your own `\the\columnwidth`. Sets width, serif / sans-serif font at 7–8 pt, inward ticks on all sides, a colour-blind-safe palette and 300 dpi; save as .pdf for vector output. |
 | `xray_to_flux_density` | Turns integrated X-ray fluxes (e.g. Swift-XRT 0.3–10 keV, erg cm⁻² s⁻¹) into flux densities in mJy at one energy, for a power-law spectrum of photon index Γ that you give (and say where it came from). |
+| `ztf_photometry` | ZTF light curve of a supernova, TDE or other transient from the ALeRCE broker (no account): alert detections, 5σ non-detection limits and, for objects from about 2023, ZTF forced photometry. Fetched from your machine, paced 3 s apart. |
+| `atlas_forced_photometry` | ATLAS forced photometry at a position (whole sky, 2015 on) on **your own** ATLAS account: submits the job, waits, parses it into detections (S/N ≥ 3) and 3σ or 5σ upper limits, mid-exposure MJDs, the job id on every row. |
 | `review_study` / `review_status` | Opens a local page to check every value a study used, next to its paper, and reads back the verdicts. See [Review a study](#review-a-study-before-trusting-it). |
 
 ### Your data with the Circulars
@@ -79,6 +81,40 @@ The figure draws your points filled and the Circulars' open (one symbol per tele
 `markers="source"`), shades the fit's 16–84 % posterior band, adds an observed − model panel with `residuals=True`,
 and labels bands at the curve ends with `labels="edge"`. The tool's answer includes a draft caption to edit. Your
 file is read on your machine and never sent anywhere.
+
+### Survey light curves of supernovae and TDEs
+
+For a supernova or TDE sample, fetch each object's survey photometry yourself, keeping its provenance:
+
+> Get SN 2026gzf's ZTF light curve and its ATLAS forced photometry from 30 days before discovery, plot both.
+
+- **ZTF via ALeRCE** (`ztf_photometry`, `starithm_toolkit.survey_photometry.ztf_photometry`): give the ZTF name (TNS
+  and the Starithm MCP list it). No account. Credit ALeRCE (Förster et al. 2021, AJ 161, 242) and ZTF (Bellm et al.
+  2019, PASP 131, 018002).
+- **ATLAS forced photometry** (`atlas_forced_photometry`, `AtlasClient`): needs your own free account at
+  [fallingstar-data.com/forcedphot](https://fallingstar-data.com/forcedphot/). Put the token in a local file and
+  keep it private; never paste it into a chat:
+
+  ```ini
+  # ~/.config/starithm-toolkit/credentials.ini   (chmod 600; or set STARITHM_TOOLKIT_CONFIG to another path)
+  [atlas]
+  token = <your token, from the API page of the ATLAS server>
+  # or: username = ... / password = ...
+  ```
+
+  The server is a volunteer-run queue: a job takes minutes. If it is not done within `max_wait_s`, the tool returns
+  `task_url`; call it again with that to collect the result instead of submitting a new job. Keep the window to the
+  transient (e.g. `mjd_min` 30 days before discovery, `mjd_max` a year after). Credit Tonry et al. 2018 (PASP 130,
+  064505), Smith et al. 2020 (PASP 132, 085002) and Shingles et al. 2021 (TNS AstroNote 2021-7).
+
+How the values are read: MJDs are **mid-exposure** (both services give the start of a 30 s exposure; +15 s). ATLAS:
+a detection when uJy/duJy ≥ 3 (m = 23.9 − 2.5 log10 uJy), otherwise a 3σ (or `limit_sigma=5`) upper limit; rows with a
+tphot error code are dropped and counted. ZTF alerts flagged dubious by ALeRCE are dropped; ZTF forced points below
+S/N 3 become limits. Each answer has a `provenance` block (service, object or job id, rules, credit), and every row's
+`source` names the service, so plots and fits keep it apart from your own data.
+
+Politeness is built in: requests to a host go one at a time, at least 3 s apart; a 429 waits for Retry-After; a 403
+or a challenge page stops all requests to that host for the session, with no retry.
 
 ### Review a study before trusting it
 
