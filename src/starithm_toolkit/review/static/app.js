@@ -542,3 +542,17 @@ async function main() {
 }
 
 main();
+
+// Theme: dark like starithm.ai by default, light on request; remembered in this browser.
+(() => {
+  const btn = document.getElementById("theme-btn");
+  if (!btn) return;
+  const root = document.documentElement;
+  const label = () => { btn.textContent = root.classList.contains("light") ? "Dark" : "Light"; };
+  label();
+  btn.addEventListener("click", () => {
+    root.classList.toggle("light");
+    try { localStorage.setItem("review-theme", root.classList.contains("light") ? "light" : "dark"); } catch (e) {}
+    label();
+  });
+})();
