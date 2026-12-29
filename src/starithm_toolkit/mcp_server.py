@@ -32,7 +32,8 @@ mcp = MCPServer(name="starithm-toolkit", version=__version__, website_url="https
     "get_light_curve), a list of rows, or a list of such sources to combine (the user's own file with the circulars' "
     "values: their points are drawn as 'this work'). Every point keeps its source (e.g. the GCN Circular), so results can be "
     "cited. get_light_curve's optical points carry only an MJD: pass t0_mjd (the event's T0) so the fits can use them. "
-    "Typical order: load_photometry → correct_extinction → fit_decay or fit_afterglow → plot_light_curve; for "
+    "Before finalising a study, call review_study so the researcher checks every value next to the paper (keep a "
+    "values.json while you work; see review_study). Typical order: load_photometry → correct_extinction → fit_decay or fit_afterglow → plot_light_curve; for "
     "multi-wavelength afterglows, plot_light_curve(y=\"flux_density\") and plot_sed show radio to X-ray together "
     "(X-ray fluxes need a photon index); "
     "save_table keeps a table for later. Nothing is sent to Starithm."))
@@ -360,6 +361,39 @@ def find_fits_tool(ra_deg: float | None = None, dec_deg: float | None = None, ra
     time range (MJD), filter or object name. Sorted by time."""
     from .fits_index import find_fits
     return find_fits(ra_deg, dec_deg, radius_deg, filter, mjd_from, mjd_to, object)
+
+
+@_tool()
+def review_study(paper_path: str, values_path: str, port: int | None = None, open_browser: bool = True) -> dict:
+    """Show the researcher every value a study used, next to the paper, so they can check them before trusting it.
+    Call this BEFORE finalising any study or paper you wrote. While doing the study, keep a values.json beside the
+    paper: one entry per value the paper uses (measurements, limits, redshifts, model numbers, assumptions), each with
+    a stable id, value, unit, band, time, event, kind, source ({"type": "starithm", "circular": 31070, "quote": "..."};
+    or "paper" with arxiv + quote, "model", "file", "other") and used_in ([{"where": "Table 1", "page": 4}]). Format:
+    the starithm-toolkit README, or values.schema.json in the package.
+
+    Starts a local page (127.0.0.1 only; reused if already running for these files): the PDF on the left, a card per
+    value on the right with its source quote and link; the researcher approves, marks wrong (with the right value) or
+    unsure. Verdicts are saved to review.json next to values.json: read them with review_status, fix the data, rerun,
+    rebuild the paper and values.json, and ask the researcher to look again (changed values show as changed)."""
+    from .review import load_values, review_status as _status, start_review
+    srv, reused = start_review(paper_path, values_path, port, open_browser=open_browser)
+    st = _status(values_path)
+    return {"url": srv.url, "reused_running_server": reused, "values": st["total"], "already_reviewed": st["checked"],
+            "summary": st["summary"], "review_file": st["review_path"],
+            "tell_the_user": f"Open {srv.url} to check the {st['total']} values next to the paper. Approve (1), "
+                             "wrong (2, with the right value) or unsure (3); j/k move between values.",
+            "warnings": load_values(values_path)["warnings"][:20]}
+
+
+@_tool()
+def review_status(values_path: str) -> dict:
+    """The researcher's verdicts on a study's values (from review.json next to values.json): how many are approved,
+    wrong, unsure, unchecked, or changed since they were checked, and the list of wrong / unsure values with the right
+    value and note the researcher gave. Fix those, rerun the analysis, rebuild the paper and values.json, then call
+    review_study again. Do not call a study final while values are wrong, unsure or unchecked."""
+    from .review import review_status as _status
+    return _status(values_path)
 
 
 @_tool()

@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Starithm/starithm-toolkit/blob/main/src/starithm_toolkit/review/values.schema.json",
+  "title": "Starithm study values",
+  "description": "Every value a study used, where it came from and where the paper uses it. Written by the assistant during the study; reviewed with review_study. Verdicts are kept by id in review.json next to this file.",
+  "type": "object",
+  "required": ["values"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "study": {
+      "type": "object",
+      "description": "Free-form details of the study.",
+      "properties": {
+        "title": {"type": "string"},
+        "paper": {"type": "string", "description": "Path of the paper PDF, for reference."}
+      }
+    },
+    "values": {"type": "array", "items": {"$ref": "#/$defs/value"}}
+  },
+  "$defs": {
+    "value": {
+      "type": "object",
+      "required": ["id", "value", "source"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "description": "Unique and stable across reruns, e.g. \"grb211106a-R-2.92d\"."},
+        "label": {"type": "string", "description": "What the value is, in a few words: \"VLT R limit at the X-ray position\"."},
+        "value": {"type": ["number", "string"], "description": "As used in the study."},
+        "error": {"oneOf": [{"type": "number"}, {"type": "string"}, {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}], "description": "1-sigma error, or [minus, plus]."},
+        "unit": {"type": "string", "description": "e.g. \"AB mag\", \"Vega mag\", \"mJy\", \"erg cm^-2 s^-1\"."},
+        "band": {"type": "string"},
+        "time": {"type": ["string", "number"], "description": "When it was measured, with its unit and reference, e.g. \"2.92 d after T0\"."},
+        "event": {"type": "string", "description": "e.g. \"GRB 211106A\"."},
+        "quantity": {"type": "string", "description": "e.g. \"magnitude\", \"redshift\", \"E(B-V)\", \"delta vs AT2017gfo\"."},
+        "kind": {"enum": ["detection", "upper_limit", "lower_limit", "measurement", "derived", "parameter", "assumption", "other"]},
+        "paper_text": {"type": "string", "description": "The value exactly as printed in the paper, when it differs from `value` (e.g. \"26.2\" for 26.21). Used to find it in the PDF."},
+        "source": {"$ref": "#/$defs/source"},
+        "used_in": {
+          "type": "array",
+          "description": "Where the paper uses the value. A plain string such as \"Table 1\" is accepted too.",
+          "items": {
+            "oneOf": [
+              {"type": "string"},
+              {"type": "object", "required": ["where"], "properties": {
+                "where": {"type": "string", "description": "\"Figure 2\", \"Table 1\", \"Section 3\"..."},
+                "page": {"type": "integer", "minimum": 1, "description": "PDF page (from 1)."}
+              }}
+            ]
+          }
+        },
+        "notes": {"type": "string"}
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"enum": ["starithm", "paper", "model", "file", "other"], "description": "starithm: a value from a GCN Circular through the Starithm MCP (needs circular). paper: a published paper (needs arxiv, doi or url). model: a model or template. file: the user's own data. other: anything else (say what in name or url)."},
+        "circular": {"type": ["integer", "string"], "description": "GCN Circular number: 31070 or \"GCN 31070\"."},
+        "arxiv": {"type": "string", "description": "arXiv id, e.g. \"2309.03000\"."},
+        "doi": {"type": "string"},
+        "quote": {"type": "string", "description": "The sentence the value was read from, verbatim."},
+        "url": {"type": "string"},
+        "name": {"type": "string", "description": "Model, template, catalogue or tool name, e.g. \"Kasen et al. 2017 blue\"."},
+        "file": {"type": "string", "description": "The user's file the value came from."}
+      }
+    }
+  }
+}
